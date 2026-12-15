@@ -23,11 +23,12 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
   [5. `'update'`](#5-update-restoring-the-observed-cells),
   [6. Hooks and Callable Bounds](#6-hooks-and-callable-bounds),
   [7. Reading the Diagnostics](#7-reading-the-diagnostics)
-- [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [Results](#results)
+- [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [Returns](#returns)
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Limitations](#limitations)
 - [MATLAB-Specific Differences](#matlab-specific-differences)
 - [Tests](#tests)
+- [What's New in 1.0.2](#whats-new-in-102)
 - [Citing](#citing)
 - [Acknowledgments](#acknowledgments) · [Bibliography](#bibliography) · [License](#license)
 
@@ -529,7 +530,7 @@ One `[low high]` pair or an m·n × 2 matrix with one pair per cell; equal ends 
 `'zero_diagonal'` : `false` or `'exact'`, default = `false`<br>
 `'exact'` fixes the diagonal at zero (the diagonal bounds must admit zero).
 
-### Results
+### Returns
 
 *The struct of `igras`* has the fields of the `tmpinvi` result and
 
@@ -618,6 +619,14 @@ test_migras
 ```
 
 The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS and the integration with mtmpinvi, in MATLAB and GNU Octave. The intentionally conflicting reduced prior of one test produces first-stage warnings.
+
+## What's New in 1.0.2
+
+Documentation and layout only; numerical results are unchanged.
+
+- This README in the layout of the sibling packages, with a plain-language account of imputation and GRAS, a worked example, a formal statement of the method and runnable examples with their output.
+- The help text of `igras` and `igras_balance` follows the layout of mclsp; the toolbox has a picture and keywords for the Add-On Explorer and File Exchange.
+- Code wrapped at 79–80 columns; comments in US English.
 
 ## Citing
 
