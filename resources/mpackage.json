@@ -1,0 +1,25 @@
+{
+    "name": "migras",
+    "version": "1.0.0",
+    "id": "5b1e613c-c1c7-4903-86ae-33fd1f80dd48",
+    "formerNames": [],
+    "displayName": "migras: Imputation-Initialized Generalized RAS",
+    "summary": "Estimate a signed table from incomplete priors and balance its margins.",
+    "description": "iGRAS uses the public tmpinvi estimator and native signed GRAS sweeps. The L2 path requires no Optimization Toolbox. igras_balance can also balance complete seeds independently.",
+    "provider": {
+        "name": "Ilya Bolotov",
+        "organization": "",
+        "email": "",
+        "url": "https://github.com/econcz"
+    },
+    "folders": [],
+    "dependencies": [
+        {
+            "name": "mtmpinvi",
+            "compatibleVersions": ">=1.1.3",
+            "id": "8c4a89fd-92be-48cc-ab0c-3bf4b5a87134"
+        }
+    ],
+    "releaseCompatibility": ">=R2016b",
+    "schemaVersion": "1.1.0"
+}
