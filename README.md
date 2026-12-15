@@ -14,7 +14,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [How iGRAS Works](#how-igras-works): [In Plain Terms](#in-plain-terms), [A Worked Example](#a-worked-example), [The Two Stages](#the-two-stages), [Formal Statement](#formal-statement), [Stopping and Precision](#stopping-and-precision), [Zeros, Signs, Fixed Cells and Bounds](#zeros-signs-fixed-cells-and-bounds), [Rounding Safeguards](#rounding-safeguards), [Pure GRAS](#pure-gras), [Fitted Table and Completed Data](#fitted-table-and-completed-data-update)
+- [How iGRAS Works](#how-igras-works): [In Plain Terms](#in-plain-terms), [A Worked Example](#a-worked-example), [The Two Stages](#the-two-stages), [Formal Statement](#formal-statement), [Stopping and Precision](#stopping-and-precision), [Zeros, Signs, Fixed Cells and Bounds](#zeros-signs-fixed-cells-and-bounds), [Rounding Safeguards](#rounding-safeguards), [Pure GRAS](#pure-gras), [Fitted Table and Completed Data](#fitted-table-and-completed-data-update), [Relation to RAS and IPF](#relation-to-ras-and-iterative-proportional-fitting), [Applications](#applications)
 - [Examples](#examples):
   [1. Pure GRAS](#1-pure-gras-rebalancing-a-complete-table),
   [2. Fixed Cells, an Exact Zero Diagonal and Bounds](#2-fixed-cells-an-exact-zero-diagonal-and-bounds),
@@ -22,7 +22,8 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
   [4. Convergence and the Sweep Limit](#4-convergence-and-the-sweep-limit),
   [5. `'update'`](#5-update-restoring-the-observed-cells),
   [6. Hooks and Callable Bounds](#6-hooks-and-callable-bounds),
-  [7. Reading the Diagnostics](#7-reading-the-diagnostics)
+  [7. Reading the Diagnostics](#7-reading-the-diagnostics),
+  [8. A Larger Table](#8-a-larger-table-hair-and-eye-color)
 - [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [Returns](#returns)
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Limitations](#limitations)
@@ -195,6 +196,25 @@ An exactly balanced line keeps the factor one. A sole free nonzero cell receives
 ### Fitted Table and Completed Data (`'update'`)
 
 `x` is the balanced table and meets the totals. By default `data` is a copy of `x`. With `'update', true`, `data` takes the observed (non-`NaN`) cells of the prior and the imputed cells of `x`; its totals then generally no longer hold ([Example 5](#5-update-restoring-the-observed-cells)). The table passed to GRAS is always the full fit.
+
+### Relation to RAS and Iterative Proportional Fitting
+
+For a nonnegative seed, GRAS reduces to the classical RAS method of input–output analysis (Stone, 1961; Bacharach, 1970), which is the same algorithm as iterative proportional fitting (IPF) in statistics (Deming and Stephan, 1940) and as the Sinkhorn–Knopp scaling of matrices. Each row step then multiplies a row by the ratio of its target to its current sum, each column step does the same for a column, and the solution is the biproportional table **X** = diag(**r**) **A** diag(**s**). It minimizes the Kullback–Leibler divergence from the seed subject to the totals, and it preserves every cross-product (odds) ratio *x*ᵢⱼ *x*ₖₗ / (*x*ᵢₗ *x*ₖⱼ) of the seed: the totals are imposed, while the interaction structure of the seed is retained ([Example 8](#8-a-larger-table-hair-and-eye-color)).
+
+Classical RAS fails for tables with negative entries, which occur in practice as changes in inventories, net taxes on products, subsidies, net exports and the balancing items of social accounting matrices. Junius and Oosterhaven (2003) generalized the method by treating the positive and negative parts of the table separately, and Temurshoev, Miller and Bouwmeester (2013) gave the closed-form multipliers and the information-loss objective used here. The algorithm is therefore applicable to signed tables, preserves the sign of every cell and coincides with RAS when no cell is negative.
+
+iGRAS adds a first stage to this scheme. Classical RAS and GRAS require a complete seed; a missing cell is either set to zero, in which case it remains zero, or filled in by an ad hoc rule. iGRAS estimates the missing cells by TMPinvi from the totals and the observed cells, so that the seed is consistent with the available information before it is balanced.
+
+### Applications
+
+Typical applications are the following:
+
+- **Updating input–output tables and social accounting matrices.** A table for a base year is rebalanced to the row and column totals of a later year (pure GRAS), with the base-year structure serving as the seed. This is the standard use of RAS and GRAS in national accounting.
+- **Completing partially observed tables.** Supply and use tables, regional input–output tables and bilateral trade matrices are often observed only in part. iGRAS imputes the unobserved cells from the totals and the observed cells and then balances the complete table.
+- **Regionalization and disaggregation.** A national table, or a table at a coarser level of detail, provides the seed for a regional or more detailed table whose totals are known from other sources.
+- **Contingency tables.** Two-way frequency tables are adjusted to known marginal distributions (raking, post-stratification), as in survey weighting; this is the IPF case without negative cells.
+
+Pure GRAS is appropriate when a complete and trusted seed is available and only the totals have changed. The imputation stage is appropriate when cells are missing, or when a seed must be constructed from the totals and partial observations alone. In either case, the balanced table reproduces the totals; it is not a substitute for direct observation of the cells, and its quality depends on the quality of the seed.
 
 ## Examples
 
@@ -468,6 +488,65 @@ TMPinvi: full 1  replaced cells 0
 - `f.sweeps` and `f.converged` describe the TMPinvi fit (they are empty for a full fit); the GRAS sweeps are in `f.gras`.
 - The column gap differs from the other ports in the last bit of the TMPinvi seed (4.4e-16 here, 6.7e-16 in pyigras): the stock first-stage fits agree up to rounding.
 
+### 8. A Larger Table: Hair and Eye Color
+
+The classical contingency table of hair and eye color of 592 statistics students (Snee, 1974), entered from R's `HairEyeColor` dataset, is used in two ways. In (a), the table of the male students serves as the seed and is rebalanced to the hair and eye totals of the female students; since every cell is positive, GRAS coincides here with classical RAS (iterative proportional fitting). In (b), four cells of the female table are treated as unknown and estimated from the totals and the remaining cells.
+
+```matlab
+% Hair (rows: Black, Brown, Red, Blond) and eye color (columns: Brown,
+% Blue, Hazel, Green) of 592 statistics students (Snee, 1974); the same
+% data as R's HairEyeColor
+male   = [32 11 10  3; 53 50 25 15; 10 10 7 7;  3 30 5 8];
+female = [36  9  5  2; 66 34 29 14; 16  7 7 7;  4 64 5 8];
+
+% (a) pure GRAS (here classical RAS): the male table is rebalanced to
+% the hair and eye totals of the female students
+g = igras_balance(male, sum(female, 2), sum(female, 1));
+disp('male table rebalanced to the female totals:'); disp(round(g.x, 2))
+fprintf('sweeps: %d\n', g.iterations)
+
+% RAS keeps every odds ratio of the seed
+odds = @(x) x(1, 1) * x(2, 2) / (x(1, 2) * x(2, 1));
+fprintf('odds ratio Black/Brown x Brown/Blue: seed %.4f  balanced %.4f\n', ...
+        odds(male), odds(g.x))
+
+% (b) imputation: four cells of the female table are unknown
+v = female;
+v([1 4], [3 4]) = NaN;
+f = igras('b_row', sum(female, 2), 'b_col', sum(female, 1), 'ival', v, ...
+          'r', 1, 'alpha', 1);
+disp('imputed and balanced female table:'); disp(round(f.x, 2))
+disp('unknown cells, estimated vs. observed:')
+disp([round(f.x(isnan(v)), 2) female(isnan(v))])
+```
+
+Output:
+
+```text
+male table rebalanced to the female totals:
+   34.2300    8.2000    7.6500    1.9200
+   66.0900   43.4500   22.2900   11.1700
+   14.1500    9.8600    7.0800    5.9100
+    7.5300   52.4900    8.9800   12.0000
+
+sweeps: 14
+odds ratio Black/Brown x Brown/Blue: seed 2.7444  balanced 2.7444
+imputed and balanced female table:
+   36.0000    9.0000    3.5000    3.5000
+   66.0000   34.0000   29.0000   14.0000
+   16.0000    7.0000    7.0000    7.0000
+    4.0000   64.0000    6.5000    6.5000
+
+unknown cells, estimated vs. observed:
+    3.5000    5.0000
+    6.5000    5.0000
+    3.5000    2.0000
+    6.5000    8.0000
+```
+
+- The balanced table in (a) has the female totals and the odds ratios of the male table: the odds ratio of black versus brown hair and brown versus blue eyes is 2.7444 in both. RAS imposes the totals and retains the association structure of the seed ([Relation to RAS and Iterative Proportional Fitting](#relation-to-ras-and-iterative-proportional-fitting)).
+- In (b), the four unknown cells form a 2 × 2 block whose row and column totals are implied by the totals and the observed cells. TMPinvi distributes them evenly (3.5 and 6.5), since the available information does not identify the interaction within the block; the observed values are 5, 2, 5 and 8. The totals and the observed cells are reproduced, but no method can recover such an interaction from the totals alone.
+
 ## User Reference
 
 ```matlab
@@ -626,6 +705,7 @@ Documentation and layout only; numerical results are unchanged.
 
 - This README in the layout of the sibling packages, with a plain-language account of imputation and GRAS, a worked example, a formal statement of the method and runnable examples with their output.
 - The help text of `igras` and `igras_balance` follows the layout of mclsp; the toolbox has a picture and keywords for the Add-On Explorer and File Exchange.
+- Sections on the relation of GRAS to RAS and iterative proportional fitting and on its applications, and Example 8 with the hair and eye color data (Snee, 1974).
 - Code wrapped at 79–80 columns; comments in US English.
 
 ## Citing
@@ -678,7 +758,17 @@ The preparation of versions 1.0.0 and 1.0.2 — code, tests and documentation �
 
 ## Bibliography
 
+Bacharach, M. (1970). *Biproportional Matrices and Input–Output Change*. Cambridge University Press.
+
 Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step Convex Optimization-Based Estimator for Ill-Posed Problems. *Mathematics*, *13*(21), 3476. [https://doi.org/10.3390/math13213476](https://doi.org/10.3390/math13213476)
+
+Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a sampled frequency table when the expected marginal totals are known. *The Annals of Mathematical Statistics*, *11*(4), 427–444. [https://doi.org/10.1214/aoms/1177731829](https://doi.org/10.1214/aoms/1177731829)
+
+Junius, T., & Oosterhaven, J. (2003). The solution of updating or regionalizing a matrix with both positive and negative entries. *Economic Systems Research*, *15*(1), 87–96. [https://doi.org/10.1080/0953531032000056954](https://doi.org/10.1080/0953531032000056954)
+
+Snee, R. D. (1974). Graphical display of two-way contingency tables. *The American Statistician*, *28*(1), 9–12. [https://doi.org/10.1080/00031305.1974.10479053](https://doi.org/10.1080/00031305.1974.10479053)
+
+Stone, R. (1961). *Input–Output and National Accounts*. Organisation for European Economic Co-operation.
 
 Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A note on the GRAS method. *Economic Systems Research*, *25*(3), 361–367. [https://doi.org/10.1080/09535314.2012.746645](https://doi.org/10.1080/09535314.2012.746645)
 
