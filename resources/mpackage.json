@@ -5,7 +5,6 @@
     "formerNames": [],
     "displayName": "migras: Imputation-Initialized Generalized RAS",
     "summary": "Fill the gaps, hit every total, keep every sign: impute and balance signed tables (iGRAS).",
-    "description": "iGRAS uses the public tmpinvi estimator and native signed GRAS sweeps. The L2 path requires no Optimization Toolbox. igras_balance can also balance complete seeds independently.",
     "tags": [
         "GRAS",
         "RAS",
@@ -40,5 +39,5 @@
         }
     ],
     "releaseCompatibility": ">=R2016b",
-    "schemaVersion": "1.1.0"
+    "schemaVersion": "1.2.0"
 }
