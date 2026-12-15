@@ -1,34 +1,109 @@
 function result = igras(varargin)
-%IGRAS Imputation-Initialized Generalized RAS for a signed table.
-%   F = IGRAS('b_row', R, 'b_col', C, 'ival', V, ...) fits the whole
-%   table once with TMPINVI and then balances its fitted X once. NaN in
-%   V denotes an unknown, not a structural zero. Observations are soft.
+%IGRAS Imputation-Initialized Generalized RAS (iGRAS) estimator.
+%   F = IGRAS('b_row', R, 'b_col', C, 'ival', V, 'Name', Value, ...)
+%   completes the table V (NaN for unknown cells) with one fit of TMPINVI
+%   and balances the whole fitted table to the row totals R and the column
+%   totals C by generalized RAS (GRAS; Temurshoev, Miller and Bouwmeester,
+%   2013), keeping its zeros and the signs of its cells. migras 1.0.2
+%   implements the methodology of pyigras 1.0.2 and rigras 1.0.2.
 %
-%   'gras_tolerance' (1e-10) and 'gras_iterations' (1000) control only
-%   the signed sweeps. The tolerance is relative to the size of each row
-%   or column, so a small net total of large cells can be missed; see
-%   IGRAS_BALANCE. For other options see TMPINVI, including 'r',
-%   'alpha', 'reduced', 'preestimation', 'postestimation', 'ibounds',
-%   'bounds', 'update' and 'zero_diagonal'. Only 'exact' fixes the diagonal.
-%   Grouped and inequality margins, Z, symmetric and replaced cells are
-%   incompatible with balancing. 'l2', true or 'alpha', 1 selects the
-%   toolbox-free backend. GNU Octave supports this L2 path.
+%   In plain terms: stage 1 (imputation) guesses the missing cells from
+%   the totals and the known cells; the result, the seed F.x_seed, is a
+%   complete table whose totals are close to, but not exactly, the
+%   targets. Stage 2 (GRAS) makes the totals exact: in each row the
+%   positive cells are multiplied by one factor and the negative cells
+%   divided by it so that the row meets its total, then the same is done
+%   for the columns, and these sweeps repeat until every row and column
+%   is within the tolerance. Zeros stay zero, no cell changes its sign
+%   and fixed cells are not touched. For example, with
+%   V = [2.59 -2.53 3.59; NaN -4.91 NaN], R = [8.9 -6.2] and
+%   C = [5.4 -6 3.3], the TMPinvi seed ('r', 1, 'alpha', 1) is
+%   [4 -1.21 5; 1.1 -5 -2], whose first row adds up to 7.79 instead of
+%   8.9; GRAS returns [4.4 -1 5.5; 1 -5 -2.2], which meets every total.
 %
-%   F.x_seed is the original fitted matrix; F.x is the balanced result.
-%   F.data = F.x unless 'update', true restores observed values there,
-%   possibly changing its margins. F.fit, F.model, F.converged, F.sweeps
-%   and F.check describe the seed fit. F.gras reports final balance.
+%   Syntax
 %
-%   'impute', false skips TMPINVI and balances V itself (pure GRAS). V
-%   must then be complete, and its zeros are structural. Bounds and
-%   'zero_diagonal', 'exact' still apply. Solver options, hooks, 'update'
-%   and a soft 'zero_diagonal', true belong to the first stage and are
-%   errors. F.fit and the fields taken from it are empty.
+%     f = igras('b_row', R, 'b_col', C, 'ival', V, ...
+%               'bounds', [], 'ibounds', [], 'update', false, ...
+%               'zero_diagonal', false, 'gras_tolerance', 1e-10, ...
+%               'gras_iterations', 1000, 'impute', true, ...)
 %
-%   v = [2.59 -2.53 3.59; NaN -4.91 NaN];
-%   f = igras('b_row',[8.9 -6.2],'b_col',[5.4 -6 3.3],'ival',v, ...
-%             'r',1,'alpha',1,'gras_tolerance',1e-12,'update',true);
-%   disp(f.x_seed); disp(f.x); disp(f.data);
+%   Option names are matched case-insensitively. Options not listed below
+%   are passed unchanged to TMPINVI.
+%
+%   Options
+%
+%     'b_row', 'b_col' : numeric vectors
+%       Row and column totals (ungrouped equality totals with the same
+%       grand total).
+%
+%     'ival' : numeric matrix
+%       Prior table with numel(R) rows and numel(C) columns. NaN denotes
+%       an unknown cell, not a structural zero; observed cells are soft
+%       in TMPinvi. With 'impute', false it is the seed itself.
+%
+%     'bounds', 'ibounds' : [low high] or one pair per cell, default = []
+%       Cell bounds as in TMPINVI, one pair per cell in row-major order,
+%       NaN for an open end. 'ibounds' overrides 'bounds' and may be a
+%       function handle of the processed prior. The same bounds are used
+%       by GRAS: equal finite ends fix a cell, and the balanced table must
+%       satisfy them (they are checked, not imposed).
+%
+%     'update' : logical, default = false
+%       If true, F.data takes the observed cells of the prior and the
+%       imputed cells of F.x; its totals then generally no longer hold.
+%
+%     'zero_diagonal' : logical or 'exact', default = false
+%       true is a soft prior of TMPinvi only; 'exact' fixes the diagonal
+%       at zero in both stages.
+%
+%     'gras_tolerance' : double, default = 1e-10
+%       Stopping tolerance of GRAS in (0, 1), relative to the size of each
+%       row or column; see IGRAS_BALANCE for the precision rule.
+%
+%     'gras_iterations' : integer, default = 1000
+%       Maximum number of GRAS sweeps.
+%
+%     'impute' : logical, default = true
+%       If false, TMPinvi is not called and 'ival' is balanced directly
+%       (pure GRAS; only this package is needed). 'ival' must then be
+%       complete and finite, and its zeros are structural. Bounds,
+%       'ibounds' and 'zero_diagonal', 'exact' still apply; solver
+%       options, hooks, 'update' and a soft 'zero_diagonal', true belong
+%       to the first stage and are errors.
+%
+%     Other options (e.g. 'r', 'alpha', 'l2', 'reduced', 'preestimation',
+%     'postestimation') go to TMPINVI. 'l2', true or 'alpha', 1 selects
+%     the toolbox-free L2 backend (mtmpinvl2, mclspl2), which is also the
+%     one supported by GNU Octave. Grouped margins ('i', 'j' > 1, 'S'),
+%     'Z', 'symmetric', true and fits with replaced cells are
+%     incompatible with balancing (migras:input).
+%
+%   Output
+%
+%     F is the TMPINVI result with the fields
+%       x       - balanced table
+%       x_seed  - seed passed to GRAS (the fitted table, or 'ival')
+%       data    - completed data: a copy of x, or with 'update', true the
+%                 observed cells restored
+%       gras    - balancing diagnostics (see IGRAS_BALANCE)
+%       fit, model, full, replaced, check, sweeps, converged
+%               - the TMPinvi fit and its diagnostics (empty with
+%                 'impute', false)
+%
+%   Errors use the identifiers migras:input, :support, :numeric, :bounds
+%   and :convergence; errors of TMPinvi and of the hooks propagate.
+%
+%   Example
+%
+%     v = [2.59 -2.53 3.59; NaN -4.91 NaN];      % NaN = unknown cell
+%     f = igras('b_row', [8.9 -6.2], 'b_col', [5.4 -6 3.3], 'ival', v, ...
+%               'r', 1, 'alpha', 1, 'gras_tolerance', 1e-12);
+%     disp(f.x)                                  % [4.4 -1 5.5; 1 -5 -2.2]
+%     h = igras('b_row', [13.75 -8.5], 'b_col', [8.5 -5.25 2], ...
+%               'ival', [4 -1 3; 1 -5 -2], 'impute', false);
+%     disp(h.x)                                  % [8 -0.25 6; 0.5 -5 -4]
+%
 %   See also IGRAS_BALANCE, TMPINVI.
 o = struct('b_row', [], 'b_col', [], 'bounds', [], 'ibounds', [], ...
            'zero_diagonal', false, 'update', false, ...
@@ -58,7 +133,8 @@ for k = 1:2:nargin
         pass = [pass, {key, val}];                     %#ok<AGROW>
     end
 end
-[r, c, tol, it] = controls_(o.b_row, o.b_col, o.gras_tolerance, o.gras_iterations);
+[r, c, tol, it] = controls_(o.b_row, o.b_col, o.gras_tolerance, ...
+                            o.gras_iterations);
 prior = [];
 limits = [];
 if isa(o.zero_diagonal, 'string') && isscalar(o.zero_diagonal)
@@ -79,12 +155,15 @@ if ~o.impute
         end
     end
     if ~isempty(other) || ~isequal(o.update, false) || ...
-            ~(isequal(o.zero_diagonal, false) || isequal(o.zero_diagonal, 'exact'))
+            ~(isequal(o.zero_diagonal, false) || ...
+              isequal(o.zero_diagonal, 'exact'))
         error('migras:input', ['With impute false, solver options, hooks, ' ...
               'update and a soft zero_diagonal are not accepted.']);
     end
-    if ~((isnumeric(seed) || islogical(seed)) && ~isempty(seed) && all(isfinite(seed(:))))
-        error('migras:input', 'With impute false, ival must be complete and finite.');
+    if ~((isnumeric(seed) || islogical(seed)) && ~isempty(seed) && ...
+            all(isfinite(seed(:))))
+        error('migras:input', ['With impute false, ival must be ' ...
+              'complete and finite.']);
     end
     g = igras_balance(seed, r, c, 'tolerance', tol, 'iterations', it, ...
                       'bounds', resolve(full(double(seed))), ...

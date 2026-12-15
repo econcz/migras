@@ -83,7 +83,8 @@ for L = [2^55, 2^200]
     g = igras_balance([L 1], L, [L 1]);
     assert(g.row_error == 1 && g.error == 1/L);
 end
-fails_(@() igras_balance([2^55 1], 2^55, [2^55 1], 'tolerance', 2^-60), 'input');
+fails_(@() igras_balance([2^55 1], 2^55, [2^55 1], ...
+                         'tolerance', 2^-60), 'input');
 end
 
 function projection_()
@@ -110,7 +111,8 @@ g = igras_balance(-4*ones(2), [-2*t -2*t], [-2*t -2*t], 'iterations', 1);
 assert(isequal(g.x, -t*ones(2)));
 % A redundant 1/4 multiplier would erase the smallest positive cell.
 t = 2^-1074;
-g = igras_balance([4 t -t 0; 0 0 0 1; 0 0 0 2], [1 2 3], [1 t -t 5], 'iterations', 1);
+g = igras_balance([4 t -t 0; 0 0 0 1; 0 0 0 2], [1 2 3], ...
+                  [1 t -t 5], 'iterations', 1);
 assert(isequal(g.x, [1 t -t 0; 0 0 0 2; 0 0 0 3]));
 % Shared zero margin, transpose and a cycle with no singleton edges.
 A = [300000 -1200000; -600000 0];
@@ -137,7 +139,8 @@ end
 assert(isequal(runs{2}.x/2^21, runs{3}.x/2^25));
 % Fixed cells are constants and do not loosen the test.
 big = 2^40;
-g = igras_balance([big 5 -big], 8, [big 8 -big], 'bounds', [big big; NaN NaN; -big -big]);
+g = igras_balance([big 5 -big], 8, [big 8 -big], ...
+                  'bounds', [big big; NaN NaN; -big -big]);
 assert(g.iterations == 1 && g.seed_error == .375 && g.x(2) == 8);
 g = igras_balance([74954.5 74954.5 -599636; 74954 74954 -599632], ...
     [0 0], [299817 299817 -599634], 'iterations', 1);
@@ -196,7 +199,8 @@ small = [1e9 -1e9+.0625; -1e9 1e9-.0625];
 lastwarn('', '');
 q = igras_balance(small, [-.01 .01], [0 0]);
 [txt, id] = lastwarn;
-assert(strcmp(id, 'migras:precision') && ~isempty(strfind(txt, 'row 1 misses its target -0.01 by 0.0725')));
+assert(strcmp(id, 'migras:precision') && ~isempty(strfind(txt, ...
+       'row 1 misses its target -0.01 by 0.0725')));
 assert(isequal(q.x, small) && q.iterations == 0);
 lastwarn('', '');
 q = igras_balance(small, [-.01 .01], [0 0], 'tolerance',1e-12);
@@ -217,7 +221,8 @@ assert(se <= 1e-10 && max(abs(f.x_seed(:)-base.x(:))) <= 1e-10);
 g = igras_balance(base.x,r,c,'tolerance',1e-12);
 assert(max(abs(g.x(:)-f.x(:))) <= 1e-10);
 gaps = check_(f.gras, r, c, [4.4 -1 5.5; 1 -5 -2.2]);
-fprintf('Analytic l2=%d seed, cell, margin, scaled: %.15g %.15g %.15g %.15g\n', ...
+fprintf(['Analytic l2=%d seed, cell, margin, scaled: ' ...
+         '%.15g %.15g %.15g %.15g\n'], ...
         l2, se, gaps);
 assert(isequal(f.data(~isnan(v)), v(~isnan(v))));
 assert(isequal(f.data(isnan(v)), f.x(isnan(v))));
@@ -247,7 +252,8 @@ f = igras(opts{:}, 'b_row',[1 1], 'b_col',[1 1], 'ival',.2*ones(2), ...
           'preestimation',@pre, 'ibounds',@limits, 'bounds',[5 6], ...
           'postestimation',@post, 'update',true);
 assert(isequal(seen,[1 .4 3]) && f.x(1,2) == .3 && f.data(1,1) == .4);
-z = igras(opts{:}, 'b_row',ones(3,1), 'b_col',ones(3,1), 'zero_diagonal','exact');
+z = igras(opts{:}, 'b_row',ones(3,1), 'b_col',ones(3,1), ...
+          'zero_diagonal','exact');
 assert(all(diag(z.x) == 0));
 
     function block(~, i)
@@ -272,12 +278,14 @@ function gaps = check_(g, r, c, expected)
 dr = abs(sum(g.x,2)-r(:));
 dc = abs(sum(g.x,1).'-c(:));
 % No fixed cell in these examples exceeds its targets or free cells.
-scaled = max([dr; dc] ./ max(max(1,abs([r(:); c(:)])), [max(abs(g.x),[],2); max(abs(g.x),[],1).']));
+scaled = max([dr; dc] ./ max(max(1,abs([r(:); c(:)])), ...
+    [max(abs(g.x),[],2); max(abs(g.x),[],1).']));
 cellerr = max(abs(g.x(:)-expected(:)));
 assert(g.converged && cellerr <= 1e-10 && scaled <= 1e-12);
 % These small ordinary fixtures use plain sums as an independent check.
 roundoff = max(size(g.x)) * eps(max(1, max(abs(g.x(:)))));
-assert(max(abs([g.error g.row_error g.col_error] - [scaled max(dr) max(dc)])) <= roundoff);
+assert(max(abs([g.error g.row_error g.col_error] - ...
+    [scaled max(dr) max(dc)])) <= roundoff);
 gaps = [cellerr, max([dr;dc]), scaled];
 end
 

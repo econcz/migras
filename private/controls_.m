@@ -20,7 +20,8 @@ end
 function x = target_(x)
 if ~((isnumeric(x) || islogical(x)) && isreal(x) && isvector(x) && ...
         ~isempty(x) && all(isfinite(x(:))))
-    error('migras:input', 'Row and column targets must be finite real vectors.');
+    error('migras:input', ['Row and column targets must be finite ' ...
+          'real vectors.']);
 end
 x = full(double(x(:)));
 end

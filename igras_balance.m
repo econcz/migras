@@ -1,40 +1,102 @@
 function result = igras_balance(seed, b_row, b_col, varargin)
-%IGRAS_BALANCE Generalized RAS on a complete, finite, signed matrix.
-%   G = IGRAS_BALANCE(SEED, ROWS, COLS, ...) returns G.x without invoking
-%   a solver. Target vectors correspond to rows then columns. Options:
-%     'tolerance'     relative margin tolerance in (0,1), default 1e-10
-%     'iterations'    positive whole sweep limit, default 1000
-%     'bounds'        [low high] or one pair per cell in row-major order;
-%                     NaN for open endpoints, equal finite ends fix cells
-%     'zero_diagonal' false (default) or 'exact' to fix diagonal to zero
-%     'replaced'      optional seed replacement mask; any true is an error
-%   G.converged, G.iterations, G.seed_error and G.error report completed
-%   sweeps and the maximum of the individually scaled margin gaps, for
-%   the supplied seed (before fixed values are installed) and at the end.
-%   G.row_error and G.col_error are final absolute maxima in the
-%   units of the table. Both margins are checked before the first sweep
-%   and after each full row/column sweep. No clipping or partial return
-%   on failure.
-%   Precision: a row or column is accepted when its absolute gap is at
-%   most tolerance times its scale, the largest of 1, abs(target) and the
-%   largest absolute free cell of that row or column (fixed cells do not
-%   count). A small net total of large cells can therefore be missed
-%   completely or have the opposite sign, even when SEED is returned
-%   unchanged. The warning migras:precision is given when a nonzero
-%   target is missed by at least its own size. Check G.row_error and
-%   G.col_error against the precision needed in your units. Looser
-%   values such as 1e-6 need fewer sweeps; values below about 1e-14 may
-%   be unattainable in double precision. Gaps and cutoffs are compared before rounding.
-%   Exact margins have multiplier one. A sole free nonzero cell receives
-%   the residual target directly. Two opposite cells at zero net share a
-%   scaled geometric mean. Negative targets use the reciprocal multiplier
-%   so opposite margins round symmetrically. For subnormal cells or a
-%   stalled table, successive singletons may be resolved directly only
-%   if every sign and both sets of margins match exactly.
+%IGRAS_BALANCE Generalized RAS (GRAS) for a complete signed table.
+%   G = IGRAS_BALANCE(SEED, R, C, 'Name', Value, ...) balances the
+%   complete, finite, real matrix SEED to the row totals R and the column
+%   totals C by the generalized RAS method of Temurshoev, Miller and
+%   Bouwmeester (2013), without fitting a model and without TMPinvi. It is
+%   the second stage of IGRAS.
 %
-%   g = igras_balance([4 -1 3; 1 -5 -2], [13.75 -8.5], ...
-%                     [8.5 -5.25 2], 'tolerance', 1e-12);
-%   disp(g.x)  % [8 -0.25 6; 0.5 -5 -4]
+%   In plain terms: each row is stretched or shrunk until it adds up to
+%   its total, the positive cells being multiplied by one factor z and the
+%   negative cells divided by it. With p the positive and n the absolute
+%   negative mass of the free cells and t the target less the fixed
+%   cells, z > 0 solves p*z - n/z = t. Then the same is done for the
+%   columns. A row and a column pass form one sweep, and sweeps repeat
+%   until every row and column is within the tolerance. Zeros stay zero,
+%   no cell changes its sign and fixed cells are not touched. For example,
+%   SEED = [4 -1 3; 1 -5 -2], R = [13.75 -8.5] and C = [8.5 -5.25 2]
+%   need 28 sweeps at the default tolerance and give [8 -0.25 6;
+%   0.5 -5 -4]: the seed with the row factors (4, 1) and the column
+%   factors (0.5, 1, 0.5) applied (positive cells multiplied, negative
+%   cells divided by them).
+%
+%   Syntax
+%
+%     g = igras_balance(seed, b_row, b_col, 'tolerance', 1e-10, ...
+%                       'iterations', 1000, 'bounds', [], ...
+%                       'zero_diagonal', false)
+%
+%   Options
+%
+%     'tolerance' : double, default = 1e-10
+%       Relative stopping tolerance in (0, 1); see Precision below.
+%
+%     'iterations' : integer, default = 1000
+%       Maximum number of sweeps (a positive whole number).
+%
+%     'bounds' : [low high] or one pair per cell, default = []
+%       One pair for all cells or an m*n x 2 matrix in row-major order,
+%       NaN for an open end. Equal finite ends fix a cell; the balanced
+%       table must satisfy all bounds (they are checked, not imposed).
+%
+%     'zero_diagonal' : false or 'exact', default = false
+%       'exact' fixes the diagonal at zero (the diagonal bounds must admit
+%       zero).
+%
+%     'replaced' : logical matrix, default = []
+%       Replacement mask of a TMPinvi fit; any true cell is an error.
+%
+%   Output
+%
+%     G is a struct with the fields
+%       x          - balanced table
+%       converged  - true for every returned result (failure is an error)
+%       iterations - number of completed sweeps (0 if SEED already meets
+%                    the totals)
+%       seed_error - largest scaled gap of SEED (before fixed values are
+%                    installed)
+%       error      - largest scaled gap of the result
+%       row_error, col_error
+%                  - largest absolute row and column gaps of the result,
+%                    in the units of the table
+%
+%   Precision
+%
+%     Both sets of totals are tested at the start (sweep 0) and after
+%     every completed sweep, on unrounded values. A row or column is
+%     accepted when its absolute gap is at most tolerance times its scale,
+%     the largest of 1, abs(target) and the largest absolute free cell of
+%     that row or column (fixed cells do not count). The tolerance is
+%     therefore relative to the size of the data, whatever their units.
+%     A small net total of large cells can be missed completely or have
+%     the opposite sign, even when SEED is returned unchanged: with cells
+%     near 1e6 and a target near 0, the gap can reach about 1e-4 at the
+%     default 1e-10 and about 1 at 1e-6. The warning migras:precision is
+%     given when a nonzero target is missed by at least its own size.
+%     Check G.row_error and G.col_error against the precision needed in
+%     your units. Looser values such as 1e-6 need fewer sweeps; values
+%     below about 1e-14 may be unattainable in double precision.
+%
+%   Rounding safeguards
+%
+%     An exactly balanced line keeps the factor one. A sole free nonzero
+%     cell receives the residual target directly, and two opposite cells
+%     at zero net share one scaled geometric mean. Negative targets use
+%     the reciprocal factor so that opposite totals are treated alike. For
+%     subnormal cells or a stalled table, successive single-cell lines may
+%     be resolved directly; this is accepted only if every sign and both
+%     sets of totals match exactly. Nothing is clipped, and no partial
+%     result is returned on failure.
+%
+%   Errors use the identifiers migras:input, :support, :numeric, :bounds
+%   and :convergence.
+%
+%   Example
+%
+%     g = igras_balance([4 -1 3; 1 -5 -2], [13.75 -8.5], [8.5 -5.25 2]);
+%     disp(g.x)                                  % [8 -0.25 6; 0.5 -5 -4]
+%     disp(g.iterations)                         % 28
+%
 %   See also IGRAS.
 o = struct('tolerance', 1e-10, 'iterations', 1000, 'bounds', [], ...
            'zero_diagonal', false, 'replaced', []);
@@ -56,7 +118,8 @@ if ~((isnumeric(seed) || islogical(seed)) && isreal(seed) && ...
         isequal(size(seed), [m n]) && all(isfinite(seed(:))))
     error('migras:input', 'Expected a finite real seed matching the margins.');
 end
-if ~isempty(o.replaced) && (~isequal(size(o.replaced), [m n]) || any(o.replaced(:)))
+if ~isempty(o.replaced) && ...
+        (~isequal(size(o.replaced), [m n]) || any(o.replaced(:)))
     error('migras:input', 'Invalid mask or replaced seed cells.');
 end
 seed = full(double(seed));
@@ -118,8 +181,9 @@ for sweep = 0:it
     P = pt.';
     N = nt.';
 end
-error('migras:convergence', ['GRAS did not converge in %d sweeps at tolerance %g ' ...
-      '(error %g); allow more sweeps or a looser tolerance.'], it, tol, err);
+error('migras:convergence', ['GRAS did not converge in %d sweeps at ' ...
+      'tolerance %g (error %g); allow more sweeps or a looser ' ...
+      'tolerance.'], it, tol, err);
 end
 
 function [lo, hi] = limits_(bounds, m, n, diagonal)
