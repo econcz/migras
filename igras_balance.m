@@ -105,6 +105,15 @@ function result = igras_balance(seed, b_row, b_col, varargin)
 %     sets of totals match exactly. Nothing is clipped, and no partial
 %     result is returned on failure.
 %
+%   Limitations
+%
+%     A balanced table meets its totals but is not thereby a better estimate
+%     of the true table. Only fixed cells and an exact zero diagonal are
+%     imposed during balancing; other bounds are checked on the result. A
+%     total that needs a cell that is zero in the seed cannot be met. Small
+%     totals of large cells are met only to the precision of the cells, and
+%     nearly decomposable tables can need many thousands of sweeps.
+%
 %   Errors use the identifiers migras:input, :support, :numeric, :bounds
 %   and :convergence.
 %
