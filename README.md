@@ -37,7 +37,29 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 
 ## Installation
 
-In MATLAB, install migras from [File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras) (Add-Ons › Get Add-Ons) or by opening `migras.mltbx` from the [latest release](https://github.com/econcz/migras/releases/latest). In GNU Octave, install the release archive with `pkg install migras-1.0.2.tar.gz`. To use a copy of the source instead, add the folders to the path from their parent directory:
+**MATLAB.** For imputation, install [mtmpinvi 1.1.3 or later](https://www.mathworks.com/matlabcentral/fileexchange/185407-mtmpinvi) and its dependencies from File Exchange (Add-Ons › Get Add-Ons). The `mtmpinvi.mltbx` on GitHub is version 1.1.2, which is too old for migras. Then install [migras from File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras) or open `migras.mltbx` from the [latest release](https://github.com/econcz/migras/releases/latest).
+
+**GNU Octave.** Install the L2 dependencies in order, then migras. Run `pkg load migras` in each new session.
+
+```octave
+pkg install "https://github.com/econcz/mclspl2/releases/download/v1.1.2/mclspl2-1.1.2.tar.gz"
+pkg install "https://github.com/econcz/mtmpinvl2/releases/download/v1.1.2/mtmpinvl2-1.1.2.tar.gz"
+pkg install "https://github.com/econcz/mtmpinvi/releases/download/v1.1.3/mtmpinvi-1.1.3.tar.gz"
+pkg install "https://github.com/econcz/migras/releases/download/v1.0.2/migras-1.0.2.tar.gz"
+pkg load migras
+```
+
+**Conda.** Run `conda install -c ilyabolotov matlab-migras` in an activated environment. This installs the sources and dependencies. Start MATLAB or Octave from the same shell and add the L2 packages to the path:
+
+```matlab
+root = fullfile(getenv('CONDA_PREFIX'), 'share', 'matlab');
+addpath(fullfile(root, 'migras'), fullfile(root, 'mtmpinvi'), ...
+        fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'))
+% For the general MATLAB backend, also run:
+% addpath(fullfile(root, 'mtmpinv'), fullfile(root, 'mclsp'))
+```
+
+**From source.** Place the signed release sources for [migras](https://github.com/econcz/migras/tree/v1.0.2), [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
 
 ```matlab
 addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2')  % L2 backend; no toolbox
