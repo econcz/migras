@@ -1,5 +1,7 @@
 # migras — Imputation-Initialized Generalized RAS for MATLAB and GNU Octave
 
+[![View migras on File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras)
+
 ![migras: fill the gaps, hit every total, keep every sign](resources/migras.png)
 
 **Imputation-Initialized Generalized RAS (iGRAS)** completes and balances tables with known row and column totals, such as input–output tables, supply and use tables, social accounting matrices and transaction matrices. It works in two stages: [mtmpinvi](https://github.com/econcz/mtmpinvi "Interactive Tabular Matrix Problems via Pseudoinverse Estimation") first estimates the missing cells of a table (the *seed*), and the Generalized RAS method (GRAS) of Temurshoev, Miller and Bouwmeester (2013) then rescales the whole seed so that it meets the totals exactly within a tolerance, keeping its zeros and the signs of its cells.
@@ -35,7 +37,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 
 ## Installation
 
-In MATLAB, open `migras.mltbx` from the [latest release](https://github.com/econcz/migras/releases/latest) (or install it from Add-Ons once it is listed on File Exchange). In GNU Octave, install the release archive with `pkg install migras-1.0.2.tar.gz`. To use a copy of the source instead, add the folders to the path from their parent directory:
+In MATLAB, install migras from [File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras) (Add-Ons › Get Add-Ons) or by opening `migras.mltbx` from the [latest release](https://github.com/econcz/migras/releases/latest). In GNU Octave, install the release archive with `pkg install migras-1.0.2.tar.gz`. To use a copy of the source instead, add the folders to the path from their parent directory:
 
 ```matlab
 addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2')  % L2 backend; no toolbox
