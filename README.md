@@ -23,7 +23,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
   [5. `'update'`](#5-update-restoring-the-observed-cells),
   [6. Hooks and Callable Bounds](#6-hooks-and-callable-bounds),
   [7. Reading the Diagnostics](#7-reading-the-diagnostics),
-  [8. A Larger Table](#8-a-larger-table-hair-and-eye-color)
+  [8. A Larger Table](#8-a-larger-table-occupational-mobility)
 - [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [Returns](#returns)
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Limitations](#limitations)
@@ -199,7 +199,7 @@ An exactly balanced line keeps the factor one. A sole free nonzero cell receives
 
 ### Relation to RAS and Iterative Proportional Fitting
 
-For a nonnegative seed, GRAS reduces to the classical RAS method of input–output analysis (Stone, 1961; Bacharach, 1970), which is the same algorithm as iterative proportional fitting (IPF) in statistics (Deming and Stephan, 1940) and as the Sinkhorn–Knopp scaling of matrices. Each row step then multiplies a row by the ratio of its target to its current sum, each column step does the same for a column, and the solution is the biproportional table **X** = diag(**r**) **A** diag(**s**). It minimizes the Kullback–Leibler divergence from the seed subject to the totals, and it preserves every cross-product (odds) ratio *x*ᵢⱼ *x*ₖₗ / (*x*ᵢₗ *x*ₖⱼ) of the seed: the totals are imposed, while the interaction structure of the seed is retained ([Example 8](#8-a-larger-table-hair-and-eye-color)).
+For a nonnegative seed, GRAS reduces to the classical RAS method of input–output analysis (Stone, 1961; Bacharach, 1970), which is the same algorithm as iterative proportional fitting (IPF) in statistics (Deming and Stephan, 1940) and as the Sinkhorn–Knopp scaling of matrices. Each row step then multiplies a row by the ratio of its target to its current sum, each column step does the same for a column, and the solution is the biproportional table **X** = diag(**r**) **A** diag(**s**). It minimizes the Kullback–Leibler divergence from the seed subject to the totals, and it preserves every cross-product (odds) ratio *x*ᵢⱼ *x*ₖₗ / (*x*ᵢₗ *x*ₖⱼ) of the seed: the totals are imposed, while the interaction structure of the seed is retained ([Example 8](#8-a-larger-table-occupational-mobility)).
 
 Classical RAS fails for tables with negative entries, which occur in practice as changes in inventories, net taxes on products, subsidies, net exports and the balancing items of social accounting matrices. Junius and Oosterhaven (2003) generalized the method by treating the positive and negative parts of the table separately, and Temurshoev, Miller and Bouwmeester (2013) gave the closed-form multipliers and the information-loss objective used here. The algorithm is therefore applicable to signed tables, preserves the sign of every cell and coincides with RAS when no cell is negative.
 
@@ -488,64 +488,86 @@ TMPinvi: full 1  replaced cells 0
 - `f.sweeps` and `f.converged` describe the TMPinvi fit (they are empty for a full fit); the GRAS sweeps are in `f.gras`.
 - The column gap differs from the other ports in the last bit of the TMPinvi seed (4.4e-16 here, 6.7e-16 in pyigras): the stock first-stage fits agree up to rounding.
 
-### 8. A Larger Table: Hair and Eye Color
+### 8. A Larger Table: Occupational Mobility
 
-The classical contingency table of hair and eye color of 592 statistics students (Snee, 1974), entered from R's `HairEyeColor` dataset, is used in two ways. In (a), the table of the male students serves as the seed and is rebalanced to the hair and eye totals of the female students; since every cell is positive, GRAS coincides here with classical RAS (iterative proportional fitting). In (b), four cells of the female table are treated as unknown and estimated from the totals and the remaining cells.
+The 8 × 8 table of father's (origin) by son's (destination) occupational status in a British sample (Glass, 1954; Goodman, 1979), entered from R's `occupationalStatus` dataset, is used in two ways. In (a), the table is standardized to uniform margins (Mosteller, 1968): every row and column is rescaled to the same total, so that the result displays the association between origin and destination free of the marginal distributions. Since no cell is negative, GRAS coincides here with classical RAS (iterative proportional fitting). In (b), the four cells of classes 1 and 2 on the diagonal block are treated as unknown and estimated from the totals and the remaining cells, with nonnegativity bounds.
 
 ```matlab
-% Hair (rows: Black, Brown, Red, Blond) and eye color (columns: Brown,
-% Blue, Hazel, Green) of 592 statistics students (Snee, 1974); the same
-% data as R's HairEyeColor
-male   = [32 11 10  3; 53 50 25 15; 10 10 7 7;  3 30 5 8];
-female = [36  9  5  2; 66 34 29 14; 16  7 7 7;  4 64 5 8];
+% intergenerational occupational mobility in Britain: father's status
+% (origin, rows) by son's status (destination, columns), 8 classes
+% (Glass, 1954; Goodman, 1979); R's occupationalStatus
+a = [50 19  26   8  7  11   6   2
+     16 40  34  18 11  20   8   3
+     12 35  65  66 35  88  23  21
+     11 20  58 110 40 183  64  32
+      2  8  12  23 25  46  28  12
+     12 28 102 162 90 554 230 177
+      0  6  19  40 21 158 143  71
+      0  3  14  32 15 126  91 106];
 
-% (a) pure GRAS (here classical RAS): the male table is rebalanced to
-% the hair and eye totals of the female students
-g = igras_balance(male, sum(female, 2), sum(female, 1));
-disp('male table rebalanced to the female totals:'); disp(round(g.x, 2))
+% (a) pure GRAS (here classical RAS): standardize the table to uniform
+% margins (Mosteller, 1968), so that only its association structure
+% remains
+u = repmat(sum(a(:)) / 8, 1, 8);
+g = igras_balance(a, u, u);
+disp('table standardized to uniform margins:'); disp(round(g.x, 1))
 fprintf('sweeps: %d\n', g.iterations)
 
 % RAS keeps every odds ratio of the seed
-odds = @(x) x(1, 1) * x(2, 2) / (x(1, 2) * x(2, 1));
-fprintf('odds ratio Black/Brown x Brown/Blue: seed %.4f  balanced %.4f\n', ...
-        odds(male), odds(g.x))
+odds = @(x) x(2, 2) * x(7, 7) / (x(2, 7) * x(7, 2));
+fprintf('odds ratio of classes 2 and 7: seed %.4f  standardized %.4f\n', ...
+        odds(a), odds(g.x))
 
-% (b) imputation: four cells of the female table are unknown
-v = female;
-v([1 4], [3 4]) = NaN;
-f = igras('b_row', sum(female, 2), 'b_col', sum(female, 1), 'ival', v, ...
-          'r', 1, 'alpha', 1);
-disp('imputed and balanced female table:'); disp(round(f.x, 2))
+% (b) imputation: the cells of classes 1 and 2 on the diagonal block
+% are unknown; the counts are bounded below by zero
+v = a;
+v(1:2, 1:2) = NaN;
+f = igras('b_row', sum(a, 2), 'b_col', sum(a, 1), 'ival', v, ...
+          'r', 1, 'alpha', 1, 'bounds', [0 NaN]);
 disp('unknown cells, estimated vs. observed:')
-disp([round(f.x(isnan(v)), 2) female(isnan(v))])
+disp([round(f.x(isnan(v)), 2) a(isnan(v))])
+fprintf('GRAS sweeps: %d\n', f.gras.iterations)
 ```
 
 Output:
 
 ```text
-male table rebalanced to the female totals:
-   34.2300    8.2000    7.6500    1.9200
-   66.0900   43.4500   22.2900   11.1700
-   14.1500    9.8600    7.0800    5.9100
-    7.5300   52.4900    8.9800   12.0000
+table standardized to uniform margins:
+  Columns 1 through 7
 
-sweeps: 14
-odds ratio Black/Brown x Brown/Blue: seed 2.7444  balanced 2.7444
-imputed and balanced female table:
-   36.0000    9.0000    3.5000    3.5000
-   66.0000   34.0000   29.0000   14.0000
-   16.0000    7.0000    7.0000    7.0000
-    4.0000   64.0000    6.5000    6.5000
+  253.7000   69.6000   57.8000   14.2000   21.2000    8.4000    8.3000
+   88.5000  159.8000   82.4000   34.9000   36.3000   16.7000   12.0000
+   38.1000   80.3000   90.5000   73.6000   66.3000   42.3000   19.8000
+   28.1000   36.9000   65.0000   98.7000   61.0000   70.7000   44.4000
+   15.8000   45.7000   41.6000   63.8000  117.9000   55.0000   60.0000
+   13.0000   21.9000   48.4000   61.6000   58.2000   90.7000   67.6000
+         0   14.6000   28.0000   47.2000   42.1000   80.4000  130.5000
+         0    8.3000   23.5000   43.1000   34.3000   73.0000   94.6000
 
+  Column 8
+
+    4.0000
+    6.6000
+   26.3000
+   32.3000
+   37.5000
+   75.7000
+   94.4000
+  160.5000
+
+sweeps: 28
+odds ratio of classes 2 and 7: seed 119.1667  standardized 119.1667
 unknown cells, estimated vs. observed:
-    3.5000    5.0000
-    6.5000    5.0000
-    3.5000    2.0000
-    6.5000    8.0000
+   36.2500   50.0000
+   29.7500   16.0000
+   32.7500   19.0000
+   26.2500   40.0000
+
+GRAS sweeps: 0
 ```
 
-- The balanced table in (a) has the female totals and the odds ratios of the male table: the odds ratio of black versus brown hair and brown versus blue eyes is 2.7444 in both. RAS imposes the totals and retains the association structure of the seed ([Relation to RAS and Iterative Proportional Fitting](#relation-to-ras-and-iterative-proportional-fitting)).
-- In (b), the four unknown cells form a 2 × 2 block whose row and column totals are implied by the totals and the observed cells. TMPinvi distributes them evenly (3.5 and 6.5), since the available information does not identify the interaction within the block; the observed values are 5, 2, 5 and 8. The totals and the observed cells are reproduced, but no method can recover such an interaction from the totals alone.
+- The standardized table has uniform totals and the odds ratios of the original table: the odds ratio of classes 2 and 7 is 119.1667 in both. RAS imposes the totals and retains the association structure of the seed ([Relation to RAS and Iterative Proportional Fitting](#relation-to-ras-and-iterative-proportional-fitting)); the two zero cells of the seed remain zero.
+- In (b), the TMPinvi seed already meets the totals, so GRAS stops at sweep 0. The estimates reproduce the totals of the block but not its strong diagonal (36.25 and 26.25 against the observed 50 and 40): the totals alone do not identify the interaction within the block, and the seed spreads it evenly.
 
 ## User Reference
 
@@ -705,7 +727,7 @@ Documentation and layout only; numerical results are unchanged.
 
 - This README in the layout of the sibling packages, with a plain-language account of imputation and GRAS, a worked example, a formal statement of the method and runnable examples with their output.
 - The help text of `igras` and `igras_balance` follows the layout of mclsp; the toolbox has a picture and keywords for the Add-On Explorer and File Exchange.
-- Sections on the relation of GRAS to RAS and iterative proportional fitting and on its applications, and Example 8 with the hair and eye color data (Snee, 1974).
+- Sections on the relation of GRAS to RAS and iterative proportional fitting and on its applications, and Example 8 with the occupational mobility table of Glass (1954).
 - Code wrapped at 79–80 columns; comments in US English.
 
 ## Citing
@@ -764,9 +786,13 @@ Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step Conve
 
 Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a sampled frequency table when the expected marginal totals are known. *The Annals of Mathematical Statistics*, *11*(4), 427–444. [https://doi.org/10.1214/aoms/1177731829](https://doi.org/10.1214/aoms/1177731829)
 
+Glass, D. V. (Ed.). (1954). *Social Mobility in Britain*. Routledge & Kegan Paul.
+
+Goodman, L. A. (1979). Simple models for the analysis of association in cross-classifications having ordered categories. *Journal of the American Statistical Association*, *74*(367), 537–552. [https://doi.org/10.1080/01621459.1979.10481650](https://doi.org/10.1080/01621459.1979.10481650)
+
 Junius, T., & Oosterhaven, J. (2003). The solution of updating or regionalizing a matrix with both positive and negative entries. *Economic Systems Research*, *15*(1), 87–96. [https://doi.org/10.1080/0953531032000056954](https://doi.org/10.1080/0953531032000056954)
 
-Snee, R. D. (1974). Graphical display of two-way contingency tables. *The American Statistician*, *28*(1), 9–12. [https://doi.org/10.1080/00031305.1974.10479053](https://doi.org/10.1080/00031305.1974.10479053)
+Mosteller, F. (1968). Association and estimation in contingency tables. *Journal of the American Statistical Association*, *63*(321), 1–28. [https://doi.org/10.1080/01621459.1968.11009219](https://doi.org/10.1080/01621459.1968.11009219)
 
 Stone, R. (1961). *Input–Output and National Accounts*. Organisation for European Economic Co-operation.
 

@@ -60,6 +60,23 @@ function result = igras_balance(seed, b_row, b_col, varargin)
 %                  - largest absolute row and column gaps of the result,
 %                    in the units of the table
 %
+%   Formal statement
+%
+%     Let p_ij = max(a_ij, 0) and n_ij = max(-a_ij, 0) be the positive and
+%     negative parts of the free cells of the seed, and let the row and
+%     column targets be net of the fixed cells. GRAS returns x_ij = r_i s_j
+%     p_ij - n_ij / (r_i s_j) with multipliers r_i, s_j > 0 such that every
+%     row and column meets its target; this solution minimizes the
+%     information loss sum |a_ij| z_ij ln(z_ij / e), z_ij = x_ij / a_ij
+%     (Temurshoev, Miller and Bouwmeester, 2013). Each sweep solves P z - N
+%     / z = t for every row and then every column, with P and N the current
+%     positive and negative masses of the line and t its target: z = (t +
+%     sqrt(t^2 + 4 P N)) / (2 P), or z = -N / t if P = 0. For a nonnegative
+%     seed the method reduces to classical RAS, i.e. iterative proportional
+%     fitting (Deming and Stephan, 1940), which preserves every odds ratio
+%     of the seed; GRAS extends it to tables with negative cells (Junius and
+%     Oosterhaven, 2003).
+%
 %   Precision
 %
 %     Both sets of totals are tested at the start (sweep 0) and after
