@@ -1,6 +1,6 @@
 function test_corrections()
 %TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
-% cases2.csv is shared by all ports: inputs and results of 26 calls, one value
+% cases2.csv is shared by all ports: inputs and results of 61 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,7 +9,7 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases2.csv'));
-assert(numel(saved) == 26);
+assert(numel(saved) == 61);
 cases_(saved);
 balance_();
 inputs_();
@@ -168,6 +168,41 @@ for bad = {{'b_row must be a vector', 'b_row', reshape(r, 2, 2)}, ...
            {'must be 0 or between 1e-100 and 1e+100', 'se_row', 1e101}}
     fails_(@() run_(a, bad{1}{2:end}), 'input', bad{1}{1});
 end
+% With update the known cells of data stay as they are in ival.
+z = x;
+z(2,3) = NaN;
+older = {'ival', z, 'a_row', sum(x, 2), 'a_col', sum(x, 1)};
+whole = run_(a, older{:});
+kept = run_(a, older{:}, 'update', true);
+assert(isequal(kept.x, whole.x) && isequal(whole.data, whole.x));
+z(2,3) = whole.x(2,3);
+assert(isequal(kept.data, z));
+% The messages name the row or the column.
+z = x;
+z(3,:) = 0;
+fails_(@() run_(a, 'ival', z, 'history', {z}, 'se_row', [1 1 0 1]), ...
+       'support', 'row 3 has no free cell but a nonzero exact total');
+z = x;
+z(:,2) = 0;
+fails_(@() run_(a, 'ival', z, 'history', {z}, 'se_col', [1 0 1 1]), ...
+       'support', 'column 2 has no free cell but a nonzero exact total');
+fails_(@() run_(a, 'b_row', r + (r(3) + 1)*[0; 0; -1; 1], ...
+                'se_row', [1 1 0 1]), ...
+       'support', 'row 3 cannot reach the total');
+fails_(@() run_(a, 'b_col', c + (c(2) + 1)*[0 -1 1 0], ...
+                'se_row', 0, 'se_col', [1 0 1 1]), ...
+       'support', 'column 2 cannot reach the total');
+z = x;
+z(2,4) = 0;
+for limits = [1 NaN; NaN -1]
+    b = NaN(16, 2);
+    b(8,:) = limits.';
+    fails_(@() run_(a, 'ival', z, 'history', {z}, 'bounds', b), ...
+           'bounds', 'ounds contradict the sign of a cell');
+end
+fails_(@() run_(a, 'history', {}, 'b_sub', 30, 'se_sub', 1, ...
+                'sub', [1 1 zeros(1, 14)]), ...
+       'input', 'need at least one earlier table');
 % A total that is lost in the rounding of much larger ones is named.
 x = 1e-3*ones(3);
 x(1,1) = 1e13;
