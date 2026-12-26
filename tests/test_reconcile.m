@@ -15,6 +15,7 @@ noise_(saved);
 information_(saved);
 rounding_(saved);
 invariance_(saved);
+one_law_();
 weights_(saved);
 sides_(saved);
 inputs_(saved);
@@ -225,6 +226,40 @@ end
 g = igras(b{:});
 near_(g.x/1000, f.x, 1e-9, 'units, x');
 near_(g.se/1000, f.se, 1e-9, 'units, se');
+end
+
+function one_law_()
+% More information never increases a standard error under 'gls' if both
+% variance laws agree. All cells of F have the same size, so b = 0, and only
+% the second of the two updates has an error, so a = phi.
+F = 100*[1 1 -1 1; 1 1 1 1; 1 -1 1 1];
+E = 10*[0 0 1 -1; -1 1 -1 1; 1 -1 0 0];
+a = {'b_row', [200 400 200], 'b_col', [300 100 100 300], 'ival', F + E, ...
+     'history', {F, F}, 'se_row', [5 8 6], 'se_col', [6 4 5 7], ...
+     'reports', 'gls'};
+f = igras(a{:});
+q = f.reconcile;
+assert(abs(q.a/q.phi - 1) < 1e-12 && q.b == 0, 'The two laws disagree.');
+x = reshape(f.x.', [], 1);
+s = [10 5 20];
+for k = 1:20
+    L = zeros(3, 12);
+    for m = 1:3
+        L(m,:) = bitget(mod(7919*k + 20011*m, 4095) + 1, 1:12);
+    end
+    before = errors_(f);
+    for m = 1:3
+        g = igras(a{:}, 'b_sub', L(1:m,:)*x, 'se_sub', s(1:m), ...
+                  'sub', L(1:m,:));
+        after = errors_(g);
+        assert(all(after <= before + 1e-9), 'problem %d, subtotal %d.', k, m);
+        before = after;
+    end
+end
+end
+
+function v = errors_(f)
+v = [f.se(:); f.reconcile.rows.se(:); f.reconcile.cols.se(:)];
 end
 
 function weights_(saved)
