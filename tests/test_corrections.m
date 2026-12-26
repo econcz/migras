@@ -1,0 +1,199 @@
+function test_corrections()
+%TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
+% cases2.csv is shared by all ports: inputs and results of 26 calls, one value
+% per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
+old = path;
+cleanup = onCleanup(@() path(old)); %#ok<NASGU>
+here = fileparts(mfilename('fullpath'));
+root = fileparts(fileparts(here));
+addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
+        fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
+saved = read_(fullfile(here, 'cases2.csv'));
+assert(numel(saved) == 26);
+cases_(saved);
+balance_();
+inputs_();
+fprintf('migras: version 2.0.2 reproduces %d more cases.\n', numel(saved));
+end
+
+function saved = read_(file)
+fid = fopen(file);
+fgetl(fid);
+d = textscan(fid, '%s %s %f %f %f %f', 'Delimiter', ',', ...
+             'TreatAsEmpty', {'NaN'});
+fclose(fid);
+names = unique(d{1}, 'stable');
+saved = struct('name', names, 'args', [], 'out', []);
+for q = 1:numel(names)
+    at = strcmp(d{1}, names{q});
+    a = {'gras_tolerance', 1e-12, 'gras_iterations', 20000};
+    out = struct();
+    for name = unique(d{2}(at), 'stable').'
+        i = find(at & strcmp(d{2}, name{1}));
+        if strncmp(name{1}, 'out_', 4)
+            out.(name{1}(5:end)) = table_(d, i);
+        elseif strcmp(name{1}, 'gls')
+            a = [a, {'reports', 'gls'}]; %#ok<AGROW>
+        elseif strcmp(name{1}, 'history')
+            v = {};
+            for k = unique(d{3}(i)).'
+                v{end+1} = table_(d, i(d{3}(i) == k)); %#ok<AGROW>
+            end
+            a = [a, {'history', v}]; %#ok<AGROW>
+        else
+            a = [a, {name{1}, table_(d, i)}]; %#ok<AGROW>
+        end
+    end
+    saved(q).args = a;
+    saved(q).out = out;
+end
+end
+
+function m = table_(d, i)
+m = NaN(max(d{4}(i)), max(d{5}(i)));
+m(sub2ind(size(m), d{4}(i), d{5}(i))) = d{6}(i);
+end
+
+function near_(a, b, tol, text)
+a = double(a(:));
+b = double(b(:));
+k = ~isnan(b);
+assert(isequal(isnan(a), ~k), '%s: other cells are missing.', text);
+gap = max([abs(a(k) - b(k)); 0])/max([abs(b(k)); 1e-3]);
+assert(gap <= tol, '%s: relative difference %g.', text, gap);
+end
+
+function cases_(saved)
+% The first stage warns if the lines of a table differ by many orders.
+state = warning('off', 'all');
+restore = onCleanup(@() warning(state)); %#ok<NASGU>
+for s = saved.'
+    f = igras(s.args{:});
+    assert(isfield(f, 'reconcile') == ~strncmp(s.name, 'version1', 8));
+    for name = fieldnames(s.out).'
+        text = [s.name ' ' name{1}];
+        part = strsplit(name{1}, '_');
+        v = s.out.(name{1});
+        if any(strcmp(name{1}, {'x', 'seed'}))
+            if strcmp(name{1}, 'x'), w = f.x; else, w = f.x_seed; end
+            near_(w, v, 1e-9, text);
+            % The same cells are zero, and very small cells are not lost.
+            assert(all(abs(w(:) - v(:)) <= .01*abs(v(:))), ...
+                   '%s: other small cells.', text);
+        elseif any(strcmp(name{1}, {'se', 'lower', 'upper'}))
+            near_(f.(name{1}), v, 1e-6, text);
+        elseif numel(part) == 2
+            near_(f.reconcile.(part{1}).(part{2}), v, 1e-6, text);
+        else
+            near_(f.reconcile.(name{1}), v, 1e-6, text);
+        end
+    end
+end
+end
+
+function balance_()
+% A total that is missed by its own size gets a warning, by half of it none.
+state = warning('off', 'backtrace');
+restore = onCleanup(@() warning(state)); %#ok<NASGU>
+for small = [-1000 -999.5]
+    x = [1000 small];
+    for turned = [false true]
+        lastwarn('');
+        if turned
+            igras_balance(x.', x, 1, 'tolerance', .01);
+        else
+            igras_balance(x, 1, x, 'tolerance', .01);
+        end
+        warned = ~isempty(strfind(lastwarn, ...
+                                  'misses its target')); %#ok<STREMP>
+        assert(warned == (small == -1000));
+    end
+end
+% Fixed cells do not count in the tolerance of their row and column.
+x = [1e6 3 4; -1e6 6 5; 5.5 7 8];
+r = [1e6+7.5 -1e6+11 20.5];
+c = [6 16 17];
+b = NaN(9, 2);
+b([1 4],:) = [1e6 1e6; -1e6 -1e6];
+g = igras_balance(x, r, c, 'tolerance', 1e-6, 'bounds', b);
+assert(g.iterations >= 1 && g.col_error < 2e-5);
+b = NaN(9, 2);
+b([1 2],:) = [1e6 1e6; -1e6 -1e6];
+g = igras_balance(x.', c, r, 'tolerance', 1e-6, 'bounds', b);
+assert(g.iterations >= 1 && g.row_error < 2e-5);
+% The errors of the rows and of the columns have their own names.
+x = [10 20; 30 40];
+r = [30.5 69.5];
+c = [40.2 59.8];
+g = igras_balance(x, r, c, 'tolerance', .05);
+near_([g.row_error g.col_error], [.5 .2], 1e-9, 'errors');
+f = igras('b_row', r, 'b_col', c, 'ival', x, 'impute', false, ...
+          'gras_tolerance', .05);
+near_([f.gras.row_error f.gras.col_error], [.5 .2], 1e-9, 'errors, igras');
+end
+
+function inputs_()
+% Unusual inputs of the new options are used or explained.
+x = reshape([10 20 30 40 15 25 35 5 12 22 32 42 9 19 29 39], 4, 4);
+r = 1.1*sum(x, 2);
+c = 1.1*sum(x, 1);
+a = struct('b_row', r, 'b_col', c, 'ival', x, 'se_row', 1, 'se_col', 1);
+a.history = {diag([.9 1 1.1 1])*x};
+f = run_(a);
+% One row or one column is a vector. In a matrix with several rows and columns
+% the order of the cells would decide.
+g = run_(a, 'b_row', r.', 'b_col', c.');
+assert(isequal(g.x, f.x));
+g = run_(a, 'update', 0, 'zero_diagonal', 0);
+assert(isequal(g.x, f.x));
+% The squares of the standard errors have to be numbers.
+for s = [1e-100 1e100]
+    g = run_(a, 'se_row', s);
+    assert(all(isfinite(g.se(:))));
+end
+for bad = {{'b_row must be a vector', 'b_row', reshape(r, 2, 2)}, ...
+           {'b_col must be a vector', 'b_col', reshape(c, 2, 2)}, ...
+           {'se_row must be a vector', 'se_row', ones(2)}, ...
+           {'a_row must be a vector', 'a_row', ...
+            reshape(sum(x, 2), 2, 2), 'a_col', sum(x, 1)}, ...
+           {'must not be empty', 'b_row', [], 'b_col', [], 'ival', [], ...
+            'history', {}}, ...
+           {'ero_diagonal must be', 'zero_diagonal', 'Exact'}, ...
+           {'pdate must be true or false', 'update', 'yes'}, ...
+           {'pdate must be true or false', 'update', 2}, ...
+           {'pdate must be true or false', 'update', [true false]}, ...
+           {'eports must be', 'reports', 'hub'}, ...
+           {'onflict must be', 'conflict', 'rescal'}, ...
+           {'must be 0 or between 1e-100 and 1e+100', 'se_row', 1e-101}, ...
+           {'must be 0 or between 1e-100 and 1e+100', 'se_row', 1e101}}
+    fails_(@() run_(a, bad{1}{2:end}), 'input', bad{1}{1});
+end
+% A total that is lost in the rounding of much larger ones is named.
+x = 1e-3*ones(3);
+x(1,1) = 1e13;
+a = struct('b_row', sum(x, 2), 'b_col', sum(x, 1), 'ival', x, ...
+           'se_row', 1e-4, 'se_col', 1e-4);
+fails_(@() run_(a), '', 'is lost in the rounding of much larger totals');
+end
+
+function f = run_(a, varargin)
+% A call with the fields of a as options, some of them replaced.
+for k = 1:2:numel(varargin)
+    a.(varargin{k}) = varargin{k+1};
+end
+v = [fieldnames(a), struct2cell(a)].';
+f = igras(v{:});
+end
+
+function fails_(fn, id, text)
+try
+    fn();
+catch err
+    if ~strncmp(err.identifier, ['migras:' id], 7 + numel(id)) || ...
+            isempty(strfind(err.message, text)) %#ok<STREMP>
+        rethrow(err);
+    end
+    return
+end
+error('Expected migras:%s (%s).', id, text);
+end
