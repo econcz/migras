@@ -1,6 +1,6 @@
 function test_reconcile()
 %TEST_RECONCILE Version 2.0: older totals, uncertain totals, subtotals, errors.
-% cases.csv is shared by all ports: inputs and results of 19 calls, one value
+% cases.csv is shared by all ports: inputs and results of 25 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -12,6 +12,7 @@ saved = read_(fullfile(here, 'cases.csv'));
 cases_(saved);
 versions_(saved);
 information_(saved);
+rounding_(saved);
 invariance_(saved);
 weights_(saved);
 sides_(saved);
@@ -98,6 +99,7 @@ for s = saved.'
         assert(~isfield(f, 'reconcile') && ~isfield(f, 'se'));
         continue
     end
+    assert(isequal(f.x == 0, s.out.x == 0), '%s: other zero cells.', s.name);
     for name = fieldnames(s.out).'
         part = strsplit(name{1}, '_');
         if any(strcmp(name{1}, {'x', 'seed'}))
@@ -141,6 +143,42 @@ f = igras(a{:}, 'b_sub', value_(b, 'b_sub'), 'se_sub', ...
           value_(b, 'se_sub'), 'sub', value_(b, 'sub'));
 near_(sum(f.x, 2), value_(a, 'b_row'), 1e-10, 'exact rows, subtotals');
 assert(all(f.reconcile.rows.se == 0) && all(f.reconcile.cols.se == 0));
+end
+
+function rounding_(saved)
+% Rounding noise decides nothing. Small errors are kept beside large cells.
+a = args_(saved, 'rounded_totals');
+f = igras(a{:});
+r = f.reconcile;
+v = [r.rows.se(:); r.cols.se(:); r.subtotals.se(:)];
+assert(all(v > .2 & v < .3));
+b = args_(saved, 'rounded_totals', 'se_row', [], 'se_col', []);
+f = igras(b{:});
+r = f.reconcile;
+assert(all(r.rows.se == 0) && all(r.cols.se == 0));
+% The first two of these subtotals determine each other.
+near_(r.subtotals.se, .29./sqrt([2 2 1]), 1e-5, 'rounded subtotals');
+% Earlier tables may predict the older one without error.
+a = args_(saved, 'exact_history');
+f = igras(a{:});
+r = f.reconcile;
+assert(r.a == 0 && r.b == 0);
+assert(any(~cellfun('isempty', strfind(r.notes, ...
+                    'phi was set to its lower limit'))));
+% Contradictions of exact information are found.
+a = args_(saved, 'exact_subtotals');
+sub = value_(a, 'sub');
+sub(2,:) = [zeros(1, 15) ones(1, 5)];
+v = value_(a, 'b_sub');
+rows = value_(a, 'b_row');
+v(2) = 1.1*rows(4);
+b = args_(saved, 'exact_subtotals', 'sub', sub, 'b_sub', v);
+fails_(@() igras(b{:}), 'bounds', ['Exact subtotal 2 contradicts the ' ...
+                                   'totals or the other exact subtotals']);
+fails_(@() igras('b_row', [10 20 30], 'b_col', 61, 'ival', [9; 21; 29], ...
+                 'se_col', 1, 'history', {[8; 20; 30]}, ...
+                 'bounds', [NaN 5; NaN NaN; NaN NaN]), 'bounds', ...
+       'No table meets the exact totals, exact subtotals and bounds');
 end
 
 function invariance_(saved)
