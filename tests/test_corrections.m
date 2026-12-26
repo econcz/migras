@@ -1,6 +1,6 @@
 function test_corrections()
 %TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
-% cases2.csv is shared by all ports: inputs and results of 61 calls, one value
+% cases2.csv is shared by all ports: inputs and results of 67 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,10 +9,11 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases2.csv'));
-assert(numel(saved) == 61);
+assert(numel(saved) == 67);
 cases_(saved);
 balance_();
 inputs_();
+rules_();
 fprintf('migras: version 2.0.2 reproduces %d more cases.\n', numel(saved));
 end
 
@@ -209,6 +210,98 @@ x(1,1) = 1e13;
 a = struct('b_row', sum(x, 2), 'b_col', sum(x, 1), 'ival', x, ...
            'se_row', 1e-4, 'se_col', 1e-4);
 fails_(@() run_(a), '', 'is lost in the rounding of much larger totals');
+end
+
+function rules_()
+% Rules of the manual that no saved case reaches.
+x = reshape([10 20 30 40 15 25 35 5 12 22 32 42 9 19 29 39], 4, 4);
+by = diag([.9 1 1.1 1]);
+r = 1.1*sum(x, 2);
+c = 1.1*sum(x, 1);
+a = struct('b_row', r, 'b_col', c, 'ival', x, 'se_row', 1, 'se_col', 1);
+a.history = {by*x};
+% A bound of zero on the wrong side of a cell leaves no room for it.
+z = x;
+z(2,4) = -19;
+signs = {'b_row', 1.1*sum(z, 2), 'b_col', 1.1*sum(z, 1), 'ival', z, ...
+         'history', {by*z}};
+f = run_(a, signs{:});
+g = run_(a, signs{:}, 'bounds', limits_([1 0 NaN; 8 NaN 0]));
+assert(max(abs(g.x(:)./f.x(:) - 1)) < 1e-12);
+for wrong = [8 1; 0 NaN; NaN 0]
+    fails_(@() run_(a, signs{:}, 'bounds', limits_(wrong.')), 'bounds', ...
+           'ounds contradict the sign of a cell');
+end
+% Without an earlier table the size of the update errors is unknown: a subtotal
+% or a bound that changes cells needs exact numbers.
+sure = {'history', {}, 'se_row', 0, 'se_col', 0, 'b_sub', 30, ...
+        'sub', [1 1 zeros(1, 14)]};
+half = {'history', {}, 'se_row', .5, 'se_col', .5};
+for bad = {[sure, {'se_sub', .5}], [sure, half], ...
+           [half, {'bounds', limits_([1 NaN 9])}]}
+    fails_(@() run_(a, bad{1}{:}), 'input', ...
+           'need at least one earlier table');
+end
+f = run_(a, sure{:});
+assert(abs(sum(f.x(1,1:2)) - 30) < 1e-9);
+f = run_(a, half{:}, 'bounds', limits_([1 NaN 90]));
+assert(f.reconcile.held == 0);
+% A complete row or column must have its older total.
+z = x;
+z([1 3],1:2) = NaN;
+part = {'ival', z, 'a_row', sum(x, 2), 'a_col', sum(x, 1)};
+f = run_(a, part{:});
+assert(all(isfinite(f.x(:))));
+fails_(@() run_(a, part{:}, 'a_row', sum(x, 2) + [0; 5; 0; 0], ...
+                'a_col', sum(x, 1) + [0 0 5 0]), ...
+       '', 'disagree with the known cells of ival');
+% The units of a table do not matter, also if the totals are rescaled.
+unit = [1 1e-3];
+for old = {a.history, {}}
+    y = cell(1, 2);
+    for k = 1:2
+        older = cellfun(@(h) unit(k)*h, old{1}, 'UniformOutput', false);
+        f = run_(a, 'b_row', unit(k)*r, 'b_col', 1.02*unit(k)*c, ...
+                 'ival', unit(k)*x, 'history', older, 'se_row', 0, ...
+                 'se_col', 0, 'conflict', 'rescale');
+        y{k} = f.x/unit(k);
+    end
+    assert(max(abs(y{2}(:)./y{1}(:) - 1)) < 1e-12);
+end
+% The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing else
+% is said.
+turned = {'b_row', sum(x, 1), 'b_col', sum(x, 2)};
+f = run_(a, turned{:});
+g = run_(a, turned{:}, 'gras_tolerance', 1e-10, 'gras_iterations', 1000);
+assert(isequal(g.x, f.x));
+g = run_(a, turned{:}, 'gras_tolerance', 1e-6);
+assert(~isequal(g.x, f.x));
+% Cells of one sign cannot add up to zero or to a total of the other sign.
+fails_(@() run_(a, 'b_row', r + r(3)*[0; 0; -1; 1], 'se_row', [1 1 0 1]), ...
+       'support', 'row 3 cannot reach the total 0 with');
+z = diag([1 1 -1 1])*x;
+gap = .5 - 1.1*sum(z(3,:));
+fails_(@() run_(a, 'b_row', 1.1*sum(z, 2) + [0; 0; gap; 0], ...
+                'b_col', 1.1*sum(z, 1) + gap/4, 'ival', z, ...
+                'history', {by*z}, 'se_row', [1 1 0 1]), ...
+       'support', 'row 3 cannot reach the total 0.5 with');
+% The notes count the updates and the cells at a limit.
+notes_(run_(a), 'rest on 1 earlier update instead of 3');
+notes_(run_(a, 'history', {1.02*by*x, by*x}), ...
+       'rest on 2 earlier updates instead of 3');
+notes_(run_(a, 'bounds', limits_([1 NaN 9])), '1 cell is at a limit');
+notes_(run_(a, 'bounds', limits_([1 NaN 9; 11 NaN 31])), ...
+       '2 cells are at a limit');
+end
+
+function b = limits_(cells)
+% Bounds of single cells: number of the cell (row by row), lower, upper.
+b = NaN(16, 2);
+b(cells(:,1),:) = cells(:,2:3);
+end
+
+function notes_(f, text)
+assert(any(~cellfun(@isempty, strfind(f.reconcile.notes, text)))); %#ok<STRCL1>
 end
 
 function f = run_(a, varargin)
