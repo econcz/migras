@@ -18,6 +18,11 @@ end
 if isempty(o.b_row) || isempty(o.b_col)
     error('migras:input', 'b_row and b_col must not be empty.');
 end
+% The same values as in the first stage: 1 and 0 count, too.
+if ~((islogical(o.update) || isnumeric(o.update)) && ...
+        isscalar(o.update) && any(o.update == [0 1]))
+    error('migras:input', 'Update must be true or false.');
+end
 r = numbers_(o.b_row, numel(o.b_row), 'b_row');
 c = numbers_(o.b_col, numel(o.b_col), 'b_col');
 B = struct('nr', numel(r), 'nc', numel(c), 'n', numel(r) + numel(c), ...
@@ -307,14 +312,16 @@ end
 
 function d = update_errors_(g, x, skip, B)
 % Errors of a GRAS update g of a table that is known (x): errors and sizes
-% relative to the mean size, and leverages.
+% relative to the mean size, and leverages. A cell that fills its row and its
+% column almost alone follows from their totals (leverage 1 but for
+% rounding): it says nothing about the errors.
 w = abs(g(:));
 m = mean(w(w > 0));
 h = w.*quad_(B, pinv_(gram_(B, w), 1e-10));
 e = g(:) - x(:);
 e(abs(e) <= 1e-12*w) = 0;
 d = [e/m, w/m, h];
-d = d(w > 0 & ~skip(:) & h < 1 - 1e-12,:);
+d = d(w > 0 & ~skip(:) & h < 1 - 1e-8,:);
 end
 
 function law = law_(d)
