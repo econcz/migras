@@ -488,9 +488,7 @@ if ~o.impute
 end
 fit = tmpinvi('b_row', r, 'b_col', c, 'ibounds', @resolve, ...
               'zero_diagonal', o.zero_diagonal, 'update', o.update, pass{:});
-% Rounding noise of the fit in cells that are zero there.
-seed = fit.x;
-seed(abs(seed) <= 1e-12*max(abs(seed(:)))) = 0;
+seed = denoised_(fit.x, prior);
 diagonal = false;
 if isequal(o.zero_diagonal, 'exact'), diagonal = 'exact'; end
 g = igras_balance(seed, r, c, 'tolerance', tol, 'iterations', it, ...

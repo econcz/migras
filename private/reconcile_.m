@@ -15,8 +15,11 @@ if ~(isnumeric(o.level) && isreal(o.level) && isscalar(o.level) && ...
         o.level > 0 && o.level < 1)
     error('migras:input', 'Level must be a number between 0 and 1.');
 end
-r = numbers_(o.b_row, max(numel(o.b_row), 1), 'b_row');
-c = numbers_(o.b_col, max(numel(o.b_col), 1), 'b_col');
+if isempty(o.b_row) || isempty(o.b_col)
+    error('migras:input', 'b_row and b_col must not be empty.');
+end
+r = numbers_(o.b_row, numel(o.b_row), 'b_row');
+c = numbers_(o.b_col, numel(o.b_col), 'b_col');
 B = struct('nr', numel(r), 'nc', numel(c), 'n', numel(r) + numel(c), ...
            'cells', numel(r)*numel(c));
 s = [stated_(o.se_row, B.nr, 'se_row'); stated_(o.se_col, B.nc, 'se_col')];
@@ -94,85 +97,157 @@ end
 
 % ---- Step 1: complete the older table and learn from earlier ones -------
 
-function x = update_(x, r, c, tol, it)
+function x = update_(x, r, c, tol, it, near)
 % GRAS update of an earlier table. A line of one sign whose new total is
-% zero becomes zero, the limit of the GRAS factor.
-none = 1e-12*max(abs([r; c]));
+% zero becomes zero, the limit of the GRAS factor. Zero but for rounding is
+% judged within the line: by its cells in x and by the known cells behind the
+% new total (near: their sizes, added up by row and by column). A total of the
+% other sign can only be rounding: there the largest total counts, too.
+nr = numel(r);
+total = [r; c];
+top = max(abs(total));
+lines = @(v) [sum(v, 2); sum(v, 1).'];
 while true
-    i = abs(r) <= none & any(x, 2) & ~(any(x > 0, 2) & any(x < 0, 2));
-    j = abs(c).' <= none & any(x, 1) & ~(any(x > 0, 1) & any(x < 0, 1));
-    if ~any(i) && ~any(j), break; end
-    x(i,:) = 0;
-    x(:,j) = 0;
+    up = lines(x > 0) > 0;
+    down = lines(x < 0) > 0;
+    other = top*(total.*(up - down) <= 0);
+    none = up ~= down & ...
+           abs(total) <= 1e-12*max(max(near, lines(abs(x))), other);
+    if ~any(none), break; end
+    x(none(1:nr),:) = 0;
+    x(:,none(nr+1:end)) = 0;
+    total(none) = 0;
 end
 state = warning('off', 'migras:precision');
 restore = onCleanup(@() warning(state)); %#ok<NASGU>
-g = igras_balance(x, r, c, 'tolerance', tol, 'iterations', it);
+g = igras_balance(x, total(1:nr), total(nr+1:end), 'tolerance', tol, ...
+                  'iterations', it);
 x = g.x;
 end
 
-function a = point_(m, q, u, sg, d, B)
-% Cells, dual objective and gaps of the totals at the multipliers m.
-z = max(q + u.*sg.*back_(B, m), 0);
-z(u <= 0) = 0;
-on = u > 0;
-a = struct('m', m, 'z', z, 'f', sum(z(on).^2 ./ u(on))/2 - d.'*m, ...
-           'g', of_(B, sg.*z) - d);
-a.gap = max(abs(a.g));
+function v = even_(v, M, big)
+% Takes the difference between the rows and the columns of each part (the
+% columns of M) out of v, most of it from the large lines (big: their sizes).
+v = v - big.*(M*((M.'*v)./(abs(M).'*big)));
 end
 
-function z = nonnegative_(q, u, sg, d, B)
-% min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0: Newton steps
-% on the multipliers of the row and column totals.
-top = max([abs(d); of_(B, q)]);
-a = point_(zeros(B.n, 1), q, u, sg, d, B);
-best = a;
+function z = nonnegative_(q, u, sg, d, N, B, slack)
+% min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0. The cells are
+% z = max(y, 0) with y - q = u sg (m(i) + m(j)), one multiplier m per line, and
+% the function of m to be minimized consists of quadratic pieces: Newton steps,
+% each to the exact minimum along its direction, end after a few steps. Kept
+% is y and not m, which can be larger by many orders. N: separate blocks of
+% missing cells, see parts_(); in each of them the totals d of the rows and of
+% the columns agree. The gap of a line is compared with its size: a small line
+% must not be lost beside a large one. slack: what a line may miss because its
+% total or its known cells are rounded.
+live = any(N, 2);
+big = max(abs(d), of_(B, q));
+limit = max(1e-8*max(big), slack);
+unit = eye(B.n);
+y = q;
+terms = q;
+best = q;
+total = d;
+least = Inf;
+idle = 0;
 for k = 1:500
-    now = a;
-    if now.gap <= 1e-15*top, break; end
-    % A cell at zero keeps a small weight, so a line can leave zero.
-    weight = u;
-    weight(now.z <= 0) = 1e-6*u(now.z <= 0);
-    step = -pinv_(gram_(B, weight), 1e-14)*now.g;
-    slope = now.g.'*step;
-    s = 1;
-    while true
-        a = point_(now.m + s*step, q, u, sg, d, B);
-        if a.f <= now.f + 1e-4*s*slope || a.gap < now.gap/2 || s < 1e-12
-            break
-        end
-        s = s/2;
+    z = max(y, 0);
+    sums = of_(B, z);
+    % Parts of a block that are connected by free cells; a line without a free
+    % cell is a part of its own.
+    M = parts_(reshape(z > 0, B.nr, B.nc));
+    M = [M, unit(:,live & ~any(M, 2))]; %#ok<AGROW>
+    % Gaps of the lines, without the rounding noise in the sums of a block and
+    % of a part. Free cells cannot close a gap between parts (apart).
+    g = even_(of_(B, sg.*z) - total, N, big);
+    e = M.'*g;
+    apart = any(abs(e) > 1e-14*(abs(M).'*max(big, sums)));
+    if ~apart, g = even_(g, M, big); end
+    gap = abs(g)./max(big, 1e-4*sums);
+    gap = max(gap(live));
+    if gap < least
+        best = z;
+        least = gap;
+        idle = 0;
+    else
+        idle = idle + 1;
     end
-    if a.gap < best.gap
-        best = a;
-    elseif k > 5 && best.gap <= 1e-11*top
-        break
+    if least <= 1e-15 || (idle >= 5 && least <= 1e-10), break; end
+    % Newton step with the free cells, or the parts move against each other
+    % until cells at zero open.
+    use = (z > 0) ~= apart;
+    G = gram_(B, u.*use);
+    if apart
+        p = -M*(pinv_(M.'*G*M, 1e-14)*e);
+    else
+        p = -pinv_(G, 1e-14)*g;
     end
+    v = u.*sg.*back_(B, p);
+    most = u.*back_(B, abs(p));
+    v(abs(v) <= 1e-14*most) = 0;
+    % The slope along p rises with the curvature sum(v.^2 ./ u) of the free
+    % cells.
+    on = v ~= 0;
+    w = zeros(size(v));
+    w(on) = v(on).^2 ./ u(on);
+    start = -sum(w(use));
+    if start == 0, break; end
+    turn = find(on & ((y > 0) == (v < 0)));
+    [at, order] = sort(-y(turn)./v(turn));
+    turn = turn(order);
+    at = [0; at]; %#ok<AGROW>
+    opens = w(turn).*(v(turn) > 0);
+    curve = sum(w(y > 0 & v > 0)) + cumsum([0; opens]) + ...
+            flipud(cumsum([0; flipud(w(turn) - opens)]));
+    slope = start + [0; cumsum(curve(1:end-1).*diff(at))];
+    n = find(slope < 0, 1, 'last');
+    if curve(n) > 0
+        s = at(n) - slope(n)/curve(n);
+    else
+        % No cells with these signs have the totals: p proves it. If only
+        % rounding is the cause, the smallest change of the totals helps.
+        if p.'*d > abs(p).'*limit, break; end
+        s = at(n);
+        change = even_(big.*p, N, big);
+        total = total + slope(n)*change/(change.'*p);
+    end
+    y = y + s*v;
+    terms = max(max(terms, abs(y)), s*most);
 end
-if best.gap > 1e-8*top
+if any(abs(of_(B, sg.*best) - d) > limit)
     error('migras:support', ['The missing cells cannot meet the totals ' ...
           'a_row and a_col with the signs of the last earlier table; ' ...
           'supply a cell that changed its sign.']);
 end
-z = best.z;
-z(z <= 1e-12*top) = 0; % rounding noise in cells that are zero
+% Rounding noise in cells that are zero: small beside the values that the cell
+% has passed through and beside both of its lines.
+lines = min(big(1:B.nr), big(B.nr+1:end).');
+z = best;
+z(z <= min(1e-10*terms, 1e-12*lines(:))) = 0;
 end
 
 function [A, u, miss] = complete_(A, miss, G, r, c, B)
 % Missing cells of the older table A with totals r and c. G is the last
 % earlier table, updated to these totals: it gives the signs and sizes.
-big = max(abs([r; c]));
+a = [r; c];
+top = max(abs(a));
 least = 1e-9*sum(abs(G(:)));
 sg = ones(size(G));
 sg(G < 0) = -1;
 % A cell that is zero in the earlier table starts from a small value.
-small = 1e-4*max(abs(r*c.')/max(abs(sum(r)), 1e-9*sum(abs(r))), least);
+whole = max(abs(sum(r)), 1e-9*sum(abs(r)));
+if whole == 0, whole = 1; end
+small = 1e-4*max(abs(r*c.')/whole, least);
 q = abs(G);
 q(G == 0) = small(G == 0);
 A(miss) = 0;
 while true
-    d = [r; c] - of_(B, A(:));
-    d(abs(d) <= 1e-10*big) = 0;
+    % What the known cells leave of the totals. Zero but for rounding is
+    % judged by the total and the known cells of the line.
+    near = max(abs(a), of_(B, abs(A(:))));
+    d = a - of_(B, A(:));
+    d(abs(d) <= 1e-10*near) = 0;
     % A cell that is alone in its row or column is given by the total, and
     % so is its sign.
     ni = sum(miss, 2);
@@ -191,15 +266,28 @@ while true
     if ~any(none), break; end
     miss(back_(B, double(none)) ~= 0) = false;
 end
-if any(up + down == 0 & abs(d) > 1e-6*big)
-    error('migras:input', ['a_row and a_col disagree with the known ' ...
-          'cells of ival.']);
-end
+% The totals may be rounded: a line without missing cells (full) may miss its
+% total, and so the rests of a separate block of missing cells may disagree.
+% Their difference is spread in proportion to them; no sign changes.
+full = up + down == 0;
+N = parts_(miss);
 q(~miss) = 0;
 u = max(q, least);
 u(~miss) = 0;
+gap = N.'*d;
+rest = abs(N).'*abs(d);
+most = max(abs(d), of_(B, q(:)));
+most = max([0; most(~full)]);
+if any(full & abs(d) > 1e-6*top) || ...
+        any(abs(gap) > max(min(1e-6*top, 1e-2*rest), 1e-8*most))
+    error('migras:input', ['a_row and a_col disagree with the known ' ...
+          'cells of ival.']);
+end
 if any(miss(:))
-    z = nonnegative_(q(:), u(:), sg(:), d, B);
+    rest(rest == 0) = 1;
+    d = d - abs(d).*(N*(gap./rest));
+    d(full) = 0;
+    z = nonnegative_(q(:), u(:), sg(:), d, N, B, 1e-6*near);
     A = A + sg.*reshape(z, size(A));
 end
 end
@@ -272,7 +360,8 @@ for k = [n-1, n-2]
     if k < 2, break; end
     x = tables{k};
     try
-        g = update_(tables{k-1}, sum(x, 2), sum(x, 1).', tol, it);
+        g = update_(tables{k-1}, sum(x, 2), sum(x, 1).', tol, it, ...
+                    of_(B, abs(x(:))));
     catch err
         if ~strncmp(err.identifier, 'migras:', 7), rethrow(err); end
         notes{end+1} = sprintf(['earlier table %d could not be updated ' ...
@@ -330,17 +419,18 @@ s = sum(x);
 if abs(s) <= 1e-12*sum(abs(x)), s = 0; end
 end
 
-function out = totals_(z, b, s, tau2, phi, conflict, tol, B)
+function out = totals_(z, b, s, tau2, phi, conflict, tol, B, near)
 % Estimate of the totals as gain*b. z: older table without its fixed cells;
-% b, s: new totals and standard errors, net of fixed cells. S: variances of
-% the totals; grow*grow.' is the covariance of their growth.
+% b, s: new totals and standard errors, net of fixed cells; near: sizes of the
+% totals with fixed cells. S: variances of the totals; grow*grow.' is the
+% covariance of their growth.
 nr = B.nr;
 n = B.n;
 side = [ones(nr, 1); 2*ones(n - nr, 1)];
 N = parts_(reshape(z ~= 0, nr, B.nc));
 notes = {};
 none = ~any(N, 2);
-for k = find(none & abs(b) > tol*max(1, max(abs(b)))).'
+for k = find(none & abs(b) > max(tol*near, 1e-14*max(abs(b)))).'
     if s(k) == 0
         error('migras:support', ['GRAS: %s has no free cell but a ' ...
               'nonzero exact total.'], line_(k, nr));
@@ -373,7 +463,10 @@ if ~any(s)
     end
     return
 end
-ratio = (sums(1) - sums(2))^2/sum(S);
+% A difference that is only rounding says nothing about the errors.
+gap = sums(1) - sums(2);
+if abs(gap) <= 1e-14*sum(abs(b)), gap = 0; end
+ratio = gap^2/sum(S);
 if ratio > 3.84
     S = ratio*S;
     out.S = S;
@@ -411,13 +504,33 @@ else
     S = even.*S.';
     S(1:n+1:end) = 0;
     S(1:n+1:end) = sum(abs(S), 2);
-    Q = pinv_(out.grow*out.grow.' + phi*H + S, 1e-13);
+    C = out.grow*out.grow.' + phi*H;
+    Q = pinv_(C + S, 1e-13);
     q = Q*m;
     out.g = (q.'*(even*b))/(q.'*m);
-    out.gain = (eye(n) - S*(Q - (q*q.')/(q.'*m)))*even;
+    % Estimate: g*m + C*M*b or, the same in exact arithmetic, b - S*M*b. A
+    % line takes the form with the smaller variance: with a stated error that
+    % is larger by many orders (an unknown total) the other one has no digits.
+    share = q/(q.'*m);
+    M = Q - q*share.';
+    gain = eye(n) - S*M;
+    wide = m*share.' + C*M;
+    other = diag(S) > diag(C);
+    gain(other,:) = wide(other,:);
+    out.gain = gain*even;
 end
 out.estimate = even*(out.gain*b);
-out.estimate(s > 0 & abs(out.estimate) <= 1e-12*max(abs(b))) = 0;
+% Zero but for rounding is judged by the terms of this total: others may be
+% larger by many orders.
+none = s > 0 & ...
+       abs(out.estimate) <= 1e-14*(abs(even)*(abs(out.gain)*abs(b)));
+lost = find(none & abs(b) > max(s, 1e-10*of_(B, abs(z))), 1);
+if ~isempty(lost)
+    error('migras:input', ['The total of %s is lost in the rounding of ' ...
+          'much larger totals: state a smaller standard error for it.'], ...
+          line_(lost, nr));
+end
+out.estimate(none) = 0;
 end
 
 function rescalable_(sums)
@@ -761,8 +874,12 @@ end
 % ---- Inputs, order of the steps and result ------------------------------
 
 function v = numbers_(x, n, name)
-if ~((isnumeric(x) || islogical(x)) && isreal(x) && numel(x) == n && ...
-        all(isfinite(x(:))))
+right = (isnumeric(x) || islogical(x)) && isreal(x);
+% In a matrix with several rows and columns the order would decide.
+if right && sum(size(x) > 1) > 1
+    error('migras:input', '%s must be a vector, not a matrix.', name);
+end
+if ~(right && numel(x) == n && all(isfinite(x(:))))
     error('migras:input', '%s must hold %d finite numbers.', name, n);
 end
 v = reshape(full(double(x)), n, 1);
@@ -775,6 +892,10 @@ if numel(x) == 1, x = repmat(x, n, 1); end
 v = numbers_(x, n, name);
 if any(v < 0)
     error('migras:input', '%s must not be negative.', name);
+end
+% Their squares have to be numbers.
+if any(v > 0 & (v < 1e-100 | v > 1e100))
+    error('migras:input', '%s must be 0 or between 1e-100 and 1e+100.', name);
 end
 end
 
@@ -814,6 +935,11 @@ function out = older_(o, ival, b, seedfit, boundsof, solver, hooked, tol, ...
 nr = B.nr;
 zero = false;
 if isequal(o.zero_diagonal, 'exact'), zero = 'exact'; end
+if ~ischar(zero) && ...
+        ~((islogical(o.zero_diagonal) || isnumeric(o.zero_diagonal)) && ...
+          isscalar(o.zero_diagonal) && any(o.zero_diagonal == [0 1]))
+    error('migras:input', 'zero_diagonal must be true, false or ''exact''.');
+end
 if isempty(ival), ival = NaN(nr, B.nc); end
 prior = table_(ival, B, 'ival', false);
 if ~o.impute && any(isnan(prior(:)))
@@ -870,9 +996,7 @@ if strcmp(route, 'tmpinvi')
     if any(fit.replaced(:))
         error('migras:input', 'Invalid mask or replaced seed cells.');
     end
-    % Rounding noise of the fit in cells that are zero there.
-    Z = fit.x;
-    Z(abs(Z) <= 1e-12*max(abs(Z(:)))) = 0;
+    Z = denoised_(fit.x, prior);
     notes{end+1} = ['the missing cells were filled in by TMPinvi from ' ...
         'the ' source ' without an earlier table: no standard errors'];
     if ~isempty(tables)
@@ -900,8 +1024,10 @@ else
     if ~isempty(tables)
         r = a(1:nr);
         c = a(nr+1:end);
+        known = prior;
+        known(miss) = 0;
         try
-            G = update_(tables{end}, r, c, tol, it);
+            G = update_(tables{end}, r, c, tol, it, of_(B, abs(known(:))));
         catch err
             if ~strncmp(err.identifier, 'migras:', 7), rethrow(err); end
             error('migras:support', ['The last earlier table cannot be ' ...
@@ -950,7 +1076,8 @@ offset(fixed) = lo(fixed);
 z = old.Z(:);
 z(fixed) = 0;
 net = b - of_(B, offset);
-total = totals_(z, net, s, tau2, phi, o.conflict, tol, B);
+total = totals_(z, net, s, tau2, phi, o.conflict, tol, B, ...
+                max(max(1, abs(b)), of_(B, abs(offset))));
 target = b + (total.estimate - net);
 up = of_(B, double(z > 0)) > 0;
 down = of_(B, double(z < 0)) > 0;
