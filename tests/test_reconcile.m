@@ -1,6 +1,6 @@
 function test_reconcile()
 %TEST_RECONCILE Version 2.0: older totals, uncertain totals, subtotals, errors.
-% cases.csv is shared by all ports: inputs and results of 25 calls, one value
+% cases.csv is shared by all ports: inputs and results of 27 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>

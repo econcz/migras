@@ -378,9 +378,10 @@ if ratio > 3.84
     S = ratio*S;
     out.S = S;
     out.factor = ratio;
-    out.notes{end+1} = sprintf(['the grand totals differ by %.3g of its ' ...
-        'standard errors: all stated standard errors of the totals were ' ...
-        'multiplied by %.3g'], sqrt(ratio), sqrt(ratio));
+    out.notes{end+1} = sprintf(['the grand totals differ by %.3g ' ...
+        'standard errors of their difference: all stated standard ' ...
+        'errors of the totals were multiplied by %.3g'], ...
+        sqrt(ratio), sqrt(ratio));
 end
 % The remaining gap of a part is spread in proportion to the variances.
 v = sum(N.^2 .* S, 1).';
@@ -608,60 +609,102 @@ error('migras:bounds', ['No table meets the exact totals, exact subtotals ' ...
       'and bounds.']);
 end
 
-function [x, K, s1, k, exact] = subtotals_(y, parts, L, b, s, lo, hi, ...
-                                           reports, start)
+function [x, K, s1, rounds, exact] = subtotals_(y, parts, L, b, s, lo, ...
+                                                hi, reports)
 % Move the balanced table y to the subtotals b (standard errors s, cells L)
-% and into its limits. parts: sources of error. start: first variances of the
-% subtotals; the result does not depend on it. Returns also the gain K of the
-% subtotals, their variances s1, the rounds k and what exact information
-% determines (exact).
-w = abs(y);
-tol = 1e-10*max(w, 1e-4*max(w));
-gap = b - L*y;
+% and into its limits. parts: sources of error. Returns also the gain K of the
+% subtotals, their variances s1, the number of rounds and what exact
+% information determines (exact).
 parts = sources_(parts, L);
-% Exact information determines the cells and subtotals without variance: they
-% cannot move and cannot move the table.
-least = 1e-10*total_(parts, 'cell');
-free = total_(parts, 'cell') > 0;
-least(~free) = Inf;
-use = total_(parts, 'group') > 0;
-G = total_(parts, 'G');
-VL = total_(parts, 'V');
-VL(~free,:) = 0;
+exact = struct('cell', total_(parts, 'cell') == 0, ...
+               'line', total_(parts, 'line') == 0, ...
+               'group', total_(parts, 'group') == 0);
+solution = @(s1, far) pulled_(y, parts, L, b, s, lo, hi, exact, s1, far);
+none = zeros(size(b));
+s1 = s.^2;
+[x, K] = solution(s1, none);
+rounds = 1;
 own = s > 0;
-missed = @(x) find(~own & abs(b - L*x) > 1e-6*max(abs(b), L*w), 1);
-s1 = start;
-for k = 1:300
-    K = zeros(numel(y), numel(b));
-    if any(use)
-        % Not pinv_(): this product keeps its digits if some subtotals almost
-        % determine each other.
-        V = root_(G(use,use) + diag(s1(use)), 1e-12);
-        K(:,use) = (VL(:,use)*V)*V.';
-    end
-    x = y + K*gap;
-    wrong = missed(x);
-    if ~isempty(wrong)
-        error('migras:bounds', ['Exact subtotal %d contradicts the totals ' ...
-              'or the other exact subtotals.'], wrong);
-    end
-    if any(x < lo - tol | x > hi + tol)
-        column = @(p) column_(p, parts, free) - K*VL(p,:).';
-        x = limited_(x, lo, hi, tol, column, least);
-        if ~isempty(missed(x)), no_table_(); end
-    end
-    x = min(max(x, lo), hi);
-    if strcmp(reports, 'gls') || ~any(own), break; end
-    s2 = max(s.^2, s.*abs(b - L*x)/1.345);
-    if max(abs(s2(own) - s1(own))./s(own).^2) <= 1e-6, break; end
-    if k == 300
+if strcmp(reports, 'gls') || ~any(own), return; end
+% A subtotal further than 1.345 standard errors from the table is far. The
+% right ones are found by exchange: all wrong ones at once as long as their
+% number falls (with three more tries), otherwise only the last one, which
+% always ends. At the edge a subtotal counts as far first.
+edge = 1.345*s;
+enter = edge*(1 - 1e-9);
+far = none;
+fewest = Inf;
+tries = 0;
+while true
+    r = b - L*x;
+    wrong = find((far == 0 & own & abs(r) > enter) | ...
+                 (far ~= 0 & far.*r < edge*(1 - 1e-9)));
+    if isempty(wrong), break; end
+    if rounds == 1000
         error('migras:convergence', ['The weights of the subtotals did ' ...
               'not settle.']);
     end
-    if k > 60, s1 = sqrt(s1.*s2); else, s1 = s2; end
+    if numel(wrong) < fewest
+        fewest = numel(wrong);
+        tries = 3;
+    elseif tries > 0
+        tries = tries - 1;
+    else
+        wrong = wrong(end);
+    end
+    back = wrong(far(wrong) ~= 0);
+    far(wrong) = sign(r(wrong));
+    far(back) = 0;
+    enter(back) = edge(back)*(1 + 1e-9);
+    [x, K] = solution(s1, far);
+    rounds = rounds + 1;
 end
-exact = struct('cell', ~free, 'line', total_(parts, 'line') == 0, ...
-               'group', ~use);
+if any(far)
+    % Their variances give the same table and the standard errors.
+    s1 = max(s1, s.*abs(r)/1.345);
+    [x, K] = solution(s1, none);
+end
+end
+
+function [x, K] = pulled_(y, parts, L, b, s, lo, hi, exact, s1, far)
+% Table for subtotals with the variances s1 and their gain K. Subtotals that
+% are far pull it up (far 1) or down (-1) with the constant force 1.345/s
+% instead. Exact information determines the cells and subtotals without
+% variance: they cannot move and cannot move the table.
+w = abs(y);
+tol = 1e-10*max(w, 1e-4*max(w));
+G = total_(parts, 'G');
+VL = total_(parts, 'V');
+VL(exact.cell,:) = 0;
+missed = @(x) find(s == 0 & abs(b - L*x) > 1e-6*max(abs(b), L*w), 1);
+near = ~exact.group & far == 0;
+pull = ~exact.group & far ~= 0;
+K = zeros(numel(y), numel(b));
+if any(near)
+    % Not pinv_(): this product keeps its digits if some subtotals almost
+    % determine each other.
+    V = root_(G(near,near) + diag(s1(near)), 1e-12);
+    K(:,near) = (VL(:,near)*V)*V.';
+end
+% The forces of all subtotals in one vector: an empty selection from a single
+% subtotal has no column and would empty the table.
+force = zeros(size(b));
+force(pull) = 1.345*far(pull)./s(pull);
+x = y + VL*force;
+x = x + K*(b - L*x);
+wrong = missed(x);
+if ~isempty(wrong)
+    error('migras:bounds', ['Exact subtotal %d contradicts the totals or ' ...
+          'the other exact subtotals.'], wrong);
+end
+if any(x < lo - tol | x > hi + tol)
+    least = 1e-10*total_(parts, 'cell');
+    least(exact.cell) = Inf;
+    column = @(p) column_(p, parts, ~exact.cell) - K*VL(p,:).';
+    x = limited_(x, lo, hi, tol, column, least);
+    if ~isempty(missed(x)), no_table_(); end
+end
+x = min(max(x, lo), hi);
 end
 
 function [low, high] = cell_limits_(y, lo, hi)
@@ -949,7 +992,7 @@ if k > 0 || any(off > 1e-10)
               'of the update errors is unknown.']);
     end
     [x, K, s1, rounds, exact] = subtotals_(y, {update(om), given}, L, ...
-        b_sub - L*offset, s_sub, lo, hi, o.reports, s1);
+        b_sub - L*offset, s_sub, lo, hi, o.reports);
 end
 % Cells at a limit, also those that the older table or the update put there.
 held = find(w > 0 & (x <= lo + 1e-6*w | x >= hi - 1e-6*w));
