@@ -182,7 +182,7 @@ function result = igras(varargin)
 %     change in one step; with them, every cell gets a standard error and an
 %     interval. This code runs only if one of these arguments is given, or
 %     with 'conflict', 'rescale'. All other calls run the code of version
-%     1.0 and return the same results.
+%     1.0 and return the same tables up to rounding.
 %
 %   The four steps
 %
@@ -386,7 +386,7 @@ for choice = {'reports', 'huber', 'gls'; 'conflict', 'error', 'rescale'}.'
     end
     o.(choice{1}) = val;
 end
-% Without a new option the code of version 1.0 runs unchanged.
+% Without a new option the code of version 1.0 runs.
 new = cellfun(@(name) ~isempty(o.(name)), {'a_row', 'a_col', 'se_row', ...
               'se_col', 'b_sub', 'se_sub', 'sub', 'history'});
 extended = strcmp(o.conflict, 'rescale') || any(new);
@@ -451,15 +451,18 @@ if ~o.impute
 end
 fit = tmpinvi('b_row', r, 'b_col', c, 'ibounds', @resolve, ...
               'zero_diagonal', o.zero_diagonal, 'update', o.update, pass{:});
+% Rounding noise of the fit in cells that are zero there.
+seed = fit.x;
+seed(abs(seed) <= 1e-12*max(abs(seed(:)))) = 0;
 diagonal = false;
 if isequal(o.zero_diagonal, 'exact'), diagonal = 'exact'; end
-g = igras_balance(fit.x, r, c, 'tolerance', tol, 'iterations', it, ...
+g = igras_balance(seed, r, c, 'tolerance', tol, 'iterations', it, ...
                   'bounds', limits, 'zero_diagonal', diagonal, ...
                   'replaced', fit.replaced);
 result = fit;
 result.fit = fit;
 result.gras = g;
-result.x_seed = fit.x;
+result.x_seed = seed;
 result.x = g.x;
 result.data = g.x;
 if o.update && ~isempty(prior)

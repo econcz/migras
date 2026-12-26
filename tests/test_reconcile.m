@@ -1,6 +1,6 @@
 function test_reconcile()
 %TEST_RECONCILE Version 2.0: older totals, uncertain totals, subtotals, errors.
-% cases.csv is shared by all ports: inputs and results of 27 calls, one value
+% cases.csv is shared by all ports: inputs and results of 28 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -11,6 +11,7 @@ addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
 saved = read_(fullfile(here, 'cases.csv'));
 cases_(saved);
 versions_(saved);
+noise_(saved);
 information_(saved);
 rounding_(saved);
 invariance_(saved);
@@ -122,6 +123,15 @@ a = args_(saved, 'version1_tmpinvi');
 f = igras(a{:});
 g = igras(a{:}, 'reports', 'gls', 'level', .5);
 assert(isequal(g.x, f.x) && isequal(fieldnames(g), fieldnames(f)));
+end
+
+function noise_(saved)
+% Rounding noise of the first stage is zero. Before, its sign decided
+% whether this call was solved.
+a = args_(saved, 'version1_rounding_noise');
+f = igras(a{:});
+zero = value_(a, 'ival') == 0;
+assert(isequal(f.x_seed == 0, zero) && isequal(f.x == 0, zero));
 end
 
 function information_(saved)
