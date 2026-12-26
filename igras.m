@@ -7,7 +7,7 @@ function result = igras(varargin)
 %   2013), keeping its zeros and the signs of its cells. Since version 2.0
 %   it can also use totals of the older table, uncertain new totals,
 %   subtotals and earlier tables, and then returns standard errors. migras
-%   2.0.0 implements the methodology of pyigras 2.0.0 and rigras 2.0.0.
+%   2.0.2 implements the methodology of pyigras 2.0.2 and rigras 2.0.2.
 %
 %   In plain terms: stage 1 (imputation) guesses the missing cells from
 %   the totals and the known cells; the result, the seed F.x_seed, is a
@@ -209,12 +209,12 @@ function result = igras(varargin)
 %        w is |z| scaled to the mean of the two new sums, m = B w and
 %        H = B diag(w) B'. The last earlier table and the older one show
 %        the variances of the logarithmic growth of the row totals and of
-%        the column totals (the squares of tau, on the diagonal of T) and
-%        the size of the errors of an update (phi). With
-%        V0 = H T H + phi H and Q = (V0 + S)^+ the common growth is
-%        g = m'Q b / (m'Q m) and the reconciled totals are
-%        b^ = g m + V0 Q (b - g m): a compromise between the older totals
-%        times g and the reported ones.
+%        the column totals (the squares of tau, on the diagonal of T; only
+%        totals that are positive in both years count) and the size of the
+%        errors of an update (phi). With V0 = H T H + phi H and
+%        Q = (V0 + S)^+ the common growth is g = m'Q b / (m'Q m) and the
+%        reconciled totals are b^ = g m + V0 Q (b - g m): a compromise
+%        between the older totals times g and the reported ones.
 %
 %        Exact totals that agree are not changed. Exact totals that disagree
 %        are an error, unless 'conflict', 'rescale' moves both sums to their
@@ -263,6 +263,8 @@ function result = igras(varargin)
 %     - The totals disagree and no standard errors are known: 'conflict',
 %       'rescale' is a convention, not an estimate. If one set of totals is
 %       better than the other, rough standard errors say so.
+%     - A new total is not known: give a rough value with a very large
+%       standard error. The total then follows from the other figures.
 %     - There are no earlier tables: totals with standard errors are still
 %       reconciled, but the results have no standard errors. Subtotals with
 %       standard errors need at least one earlier table.
@@ -336,8 +338,9 @@ function result = igras(varargin)
 %     Steps 2 and 4 adjust accounts by the reliability of their entries, an
 %     idea of Stone, Champernowne and Meade (1942). IGRAS of Huang,
 %     Kobayashi and Tanji (2008) means "Improved GRAS" and is a different
-%     method. The README has a worked example with its output, a Monte Carlo
-%     comparison with other methods and the literature.
+%     method. The README has all rules in detail, a worked example with its
+%     output, a Monte Carlo comparison with other methods and the
+%     literature.
 %
 %   Example
 %
