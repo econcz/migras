@@ -17,6 +17,7 @@ if ~octave
 end
 integration_(true);
 if ~octave, integration_(false); end
+test_reconcile();
 fprintf('migras: all tests passed (%s).\n', version);
 end
 
