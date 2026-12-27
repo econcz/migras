@@ -7,7 +7,7 @@ function result = igras(varargin)
 %   2013), keeping its zeros and the signs of its cells. Since version 2.0
 %   it can also use totals of the older table, uncertain new totals,
 %   subtotals and earlier tables, and then returns standard errors. migras
-%   2.0.2 implements the methodology of pyigras 2.0.2 and rigras 2.0.2.
+%   2.1.0 implements the methodology of pyigras 2.1.0 and rigras 2.1.0.
 %
 %   In plain terms: stage 1 (imputation) guesses the missing cells from
 %   the totals and the known cells; the result, the seed F.x_seed, is a
@@ -40,7 +40,8 @@ function result = igras(varargin)
 %               'gras_iterations', 1000, 'impute', true, ...
 %               'a_row', [], 'a_col', [], 'se_row', [], 'se_col', [], ...
 %               'b_sub', [], 'se_sub', [], 'sub', [], 'history', {}, ...
-%               'reports', 'huber', 'conflict', 'error', 'level', 0.95, ...)
+%               'reports', 'huber', 'conflict', 'error', 'level', 0.95, ...
+%               'doubt', false, ...)
 %
 %   Option names are matched case-insensitively. Options not listed below
 %   are passed unchanged to TMPINVI.
@@ -113,10 +114,11 @@ function result = igras(varargin)
 %       first and equally spaced in time; the last one is one step before
 %       'ival'. The last three are used.
 %
-%     'reports' : 'huber' or 'gls', default = 'huber'
+%     'reports' : 'huber', 'gls' or 'bounded', default = 'huber'
 %       Weights of the uncertain subtotals. With 'huber' a subtotal that
 %       is far from the rest of the information loses weight; with 'gls'
-%       the stated standard errors are taken literally.
+%       the stated standard errors are taken literally. 'bounded' (version
+%       2.1) also limits the pull of very precise subtotals.
 %
 %     'conflict' : 'error' or 'rescale', default = 'error'
 %       What to do if all totals are exact but their two sums differ. With
@@ -124,6 +126,14 @@ function result = igras(varargin)
 %
 %     'level' : double in (0, 1), default = 0.95
 %       Level of the intervals F.lower and F.upper.
+%
+%     'doubt' : logical, or one or two numbers from 0 to 0.5, default = false
+%       If true, the standard errors also cover the doubt whether a
+%       subtotal or the updated table is wrong where the two are far apart
+%       (version 2.1, see below); the table does not change. The prior
+%       probabilities of a wrong report and of a wrong sum of the table
+%       are 0.02 and 0.02. Two numbers replace them, one number replaces
+%       both. 0 means that this figure is never wrong.
 %
 %     Other options (e.g. 'r', 'alpha', 'l2', 'reduced', 'preestimation',
 %     'postestimation') go to TMPINVI. 'l2', true or 'alpha', 1 selects
@@ -155,7 +165,9 @@ function result = igras(varargin)
 %                 its stated standard error (se_given), the estimate, its
 %                 change in stated standard errors, its new standard error
 %                 (se) and its interval (lower, upper); subtotals also has
-%                 the final weight (1 = as stated). g is the common growth
+%                 the final weight (1 = as stated) and, with 'doubt', the
+%                 probabilities p_report and p_table that the report or
+%                 the sum of the table is wrong. g is the common growth
 %                 of the totals, tau the standard deviations of the growth
 %                 of row and column totals, phi the size of the update
 %                 errors, a and b the variance law a|x| + b*x^2 of a cell,
@@ -164,8 +176,10 @@ function result = igras(varargin)
 %                 updates used, held the number of cells at a limit,
 %                 rounds the number of rounds of the weights, route the
 %                 way the older table was completed ('complete',
-%                 'history', 'tmpinvi') and notes a cell array with every
-%                 fallback in words.
+%                 'history', 'tmpinvi'), doubt the two prior probabilities
+%                 ([] if this option is off) and notes a cell array with
+%                 every fallback and the subtotals that do not fit, in
+%                 words.
 %
 %   Errors use the identifiers migras:input, :support, :numeric, :bounds
 %   and :convergence; errors of TMPinvi and of the hooks propagate.
@@ -235,10 +249,22 @@ function result = igras(varargin)
 %
 %        With 'reports', 'huber' the variance u^2 of a subtotal at the
 %        distance e from the final table is replaced by
-%        u^2 max(1, |e| / (1.345 u)) (Huber, 1964), so that its pull no
-%        longer grows with the distance. With 'reports', 'gls' the stated
-%        standard errors are taken literally. Exact subtotals are met
-%        exactly.
+%        u^2 max(1, |e| / (k u)) with k = 1.345 (Huber, 1964), so that
+%        its pull no longer grows with the distance. With 'reports',
+%        'bounded' (version 2.1) a subtotal that is more precise than the
+%        updated table has the smaller constant
+%        k = min(1.345, 1.96 u sqrt(p)), where p is its diagonal element
+%        of P = (L V L' + U)^+. The pull of a single subtotal then grows
+%        only up to a distance of 1.96 joint standard errors of the report
+%        and the updated table. With 'reports', 'gls' the stated standard
+%        errors are taken literally. Exact subtotals are met exactly.
+%
+%        If the subtotals contradict the updated table more than all
+%        standard errors allow, a note names the subtotal that is farthest
+%        from it. The limit is d'P d > 3.84 r with d = c - L y and r
+%        independent subtotals. The note cannot tell whether a subtotal or a
+%        total is wrong, whether standard errors are too small, or whether
+%        the cells have really changed.
 %
 %   Standard errors and intervals
 %
@@ -249,17 +275,53 @@ function result = igras(varargin)
 %     errors of the completed cells, of the totals and of the common growth
 %     are added; the subtotals then reduce the variance by the formulas of
 %     step 4. lower and upper are the estimate minus and plus 1.96
-%     standard errors for 'level', 0.95. A cell at a limit has no standard
-%     error, and without earlier tables there are none at all.
+%     standard errors for 'level', 0.95. The interval of a cell ends at zero
+%     or at a bound if it would cross it, because the sign of the cell is
+%     known. A cell at a limit has no standard error, and without earlier
+%     tables there are none at all.
+%
+%   Doubtful subtotals (version 2.1)
+%
+%     If a subtotal is far from the updated table, one of the two figures is
+%     probably wrong, and one report alone does not show which one. The
+%     standard errors of step 4 do not cover this doubt. With 'doubt' three
+%     explanations are weighed for every sum: both figures are as good as
+%     their standard errors say; a report is wrong; the updated table is
+%     wrong there, because the cells have really changed. A wrong figure has
+%     one more error with the variance 99 (v + u^2), where v is the
+%     variance of the updated sum and u^2 the harmonic mean of the
+%     variances of its reports. The prior probability is 0.02 for a wrong
+%     report and 0.02 for a wrong sum of the table, as in a model of Taplin
+%     and Raftery (1994). All subtotals are judged together, so that two
+%     reports of one sum can support each other.
+%
+%     The table does not change. The new variance is the variance of the
+%     average of all explanations plus the squared distance of this average
+%     from the table. p_report and p_table are the probabilities that
+%     the report or the sum of the table is wrong. If nothing is unusual,
+%     the standard errors change little. If a report is far away, they
+%     become much larger: this is a warning, and a person should look at the
+%     report. In a simulation with subtotals wrong by 50%, the 95% intervals
+%     of these sums contained the true sum in 83% of the cases (46% without
+%     'doubt'); if the cells had really changed by 50%, in 82% (39%); if
+%     nothing was unusual, in 96% (94%).
 %
 %   Which setting to use
 %
 %     - Standard errors of the totals are known, at least roughly: give
 %       'se_row' and 'se_col' (one number for all rows or columns is enough)
 %       and, if possible, 'history'.
+%     - Only past revisions of a figure are known: the 90% quantile of the
+%       absolute revisions divided by 1.645 is a usable standard error. A
+%       revision is the distance between two editions and not from the
+%       truth, so this is a lower limit, and with few revisions it is
+%       uncertain.
 %     - Some subtotals are doubtful: keep 'reports', 'huber'. The final
-%       weight shows which subtotals do not fit. If all of them and their
-%       standard errors can be trusted, 'gls' takes them literally.
+%       weight and the notes show which subtotals do not fit; 'doubt' also
+%       corrects the standard errors. 'bounded' is a choice for precise
+%       subtotals if wrong reports are more likely than real changes of the
+%       cells. If all subtotals and their standard errors can be trusted,
+%       'gls' takes them literally.
 %     - The totals disagree and no standard errors are known: 'conflict',
 %       'rescale' is a convention, not an estimate. If one set of totals is
 %       better than the other, rough standard errors say so.
@@ -284,13 +346,29 @@ function result = igras(varargin)
 %     - Gross errors. 'reports', 'gls' is sensitive to a wrong subtotal.
 %       'reports', 'huber' is less sensitive but not immune, and its
 %       standard errors are approximate, because the final weights are
-%       treated as known. Both settings concern the subtotals only: a wrong
-%       total is noticed only if the two grand totals disagree.
+%       treated as known. 'reports', 'bounded' limits the harm of a precise
+%       wrong subtotal further, but a right one that shows a real change of
+%       the cells loses weight in the same way, and it does not help where
+%       two subtotals contradict each other. A subtotal with the standard
+%       error 0 has no limit. These settings concern the subtotals only: a
+%       wrong total is noticed only if the two grand totals disagree or if
+%       the subtotals contradict the updated table.
+%     - Doubt. 'doubt' does not make the table more exact. It does not see a
+%       wrong subtotal near the updated table, it believes two subtotals
+%       with the same mistake, and its probabilities are rough.
 %     - Cells at a limit have no standard error and no interval.
 %     - Earlier tables must be complete, have the same rows and columns and
 %       be equally spaced in time. If none of the earlier updates has an
 %       error, a = b = 0, and the standard errors contain only the errors of
 %       the totals and subtotals.
+%     - Length of the update. The standard errors are meant for a new table
+%       that is about as far from the older one as the earlier tables are
+%       from each other. In a test with yearly tables the 95% intervals of
+%       the cells held in 91% of the cases for a new table three years away
+%       and in 86% for five years. Earlier tables as far apart as the new
+%       one did not help: the intervals held in 97 to 98% of the cases, but
+%       they were two to three times as wide, and the table did not become
+%       more exact.
 %     - Signs and zeros are those of the older table and do not change.
 %     - Small units. The tolerance of GRAS is relative to at least 1. Tables
 %       whose cells are far below 1 need larger units or a smaller
@@ -382,6 +460,10 @@ function result = igras(varargin)
 %     of national income estimates. The Review of Economic Studies, 9(2),
 %     111-125.
 %
+%     Taplin, R. H., & Raftery, A. E. (1994). Analysis of agricultural
+%     field trials in the presence of outliers and fertility jumps.
+%     Biometrics, 50(3), 764-781.
+%
 %     Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A note on
 %     the GRAS method. Economic Systems Research, 25(3), 361-367.
 %
@@ -392,7 +474,7 @@ o = struct('b_row', [], 'b_col', [], 'bounds', [], 'ibounds', [], ...
            'impute', true, 'a_row', [], 'a_col', [], 'se_row', [], ...
            'se_col', [], 'b_sub', [], 'se_sub', [], 'sub', [], ...
            'history', {{}}, 'reports', 'huber', 'conflict', 'error', ...
-           'level', 0.95);
+           'level', 0.95, 'doubt', false);
 pass = {};
 if mod(nargin, 2)
     error('migras:input', 'Expected name-value pairs.');
@@ -418,14 +500,18 @@ for k = 1:2:nargin
         pass = [pass, {key, val}];                     %#ok<AGROW>
     end
 end
-for choice = {'reports', 'huber', 'gls'; 'conflict', 'error', 'rescale'}.'
+for choice = {'reports', {'huber', 'gls', 'bounded'}; ...
+              'conflict', {'error', 'rescale'}}.'
     val = o.(choice{1});
     if isa(val, 'string') && isscalar(val), val = char(val); end
-    if ~any(strcmp(val, choice(2:3)))
-        error('migras:input', '%s must be ''%s'' or ''%s''.', choice{:});
+    if ~any(strcmp(val, choice{2}))
+        some = sprintf('''%s'', ', choice{2}{1:end-1});
+        error('migras:input', '%s must be %s or ''%s''.', choice{1}, ...
+              some(1:end-2), choice{2}{end});
     end
     o.(choice{1}) = val;
 end
+o.doubt = shares_(o.doubt);
 % Without a new option the code of version 1.0 runs.
 new = cellfun(@(name) ~isempty(o.(name)), {'a_row', 'a_col', 'se_row', ...
               'se_col', 'b_sub', 'se_sub', 'sub', 'history'});

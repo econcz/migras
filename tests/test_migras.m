@@ -19,6 +19,7 @@ integration_(true);
 if ~octave, integration_(false); end
 test_reconcile();
 test_corrections();
+test_doubt();
 fprintf('migras: all tests passed (%s).\n', version);
 end
 

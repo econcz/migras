@@ -56,12 +56,13 @@ m = NaN(max(d{4}(i)), max(d{5}(i)));
 m(sub2ind(size(m), d{4}(i), d{5}(i))) = d{6}(i);
 end
 
-function near_(a, b, tol, text)
+function near_(a, b, tol, text, least)
+if nargin < 5, least = 1e-3; end
 a = double(a(:));
 b = double(b(:));
 k = ~isnan(b);
 assert(isequal(isnan(a), ~k), '%s: other cells are missing.', text);
-gap = max([abs(a(k) - b(k)); 0])/max([abs(b(k)); 1e-3]);
+gap = max([abs(a(k) - b(k)); 0])/max([abs(b(k)); least]);
 assert(gap <= tol, '%s: relative difference %g.', text, gap);
 end
 
@@ -82,8 +83,11 @@ for s = saved.'
             % The same cells are zero, and very small cells are not lost.
             assert(all(abs(w(:) - v(:)) <= .01*abs(v(:))), ...
                    '%s: other small cells.', text);
-        elseif any(strcmp(name{1}, {'se', 'lower', 'upper'}))
-            near_(f.(name{1}), v, 1e-6, text);
+        elseif strcmp(name{1}, 'se')
+            near_(f.se, v, 1e-6, text);
+        elseif any(strcmp(name{1}, {'lower', 'upper'}))
+            % The ends of the intervals are as exact as the standard errors.
+            near_(f.(name{1}), v, 1e-6, text, max([s.out.se(:); 1e-3]));
         elseif numel(part) == 2
             near_(f.reconcile.(part{1}).(part{2}), v, 1e-6, text);
         else

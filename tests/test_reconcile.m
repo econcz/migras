@@ -122,7 +122,7 @@ function versions_(saved)
 % Without a new option the results and fields are those of version 1.0.
 a = args_(saved, 'version1_tmpinvi');
 f = igras(a{:});
-g = igras(a{:}, 'reports', 'gls', 'level', .5);
+g = igras(a{:}, 'reports', 'gls', 'level', .5, 'doubt', true);
 assert(isequal(g.x, f.x) && isequal(fieldnames(g), fieldnames(f)));
 end
 

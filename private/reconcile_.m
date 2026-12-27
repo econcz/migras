@@ -1,5 +1,5 @@
 function f = reconcile_(o, ival, solver, hooked, seedfit, boundsof)
-% iGRAS 2.0: older totals, uncertain new totals, subtotals, standard errors.
+% iGRAS 2: older totals, uncertain new totals, subtotals, standard errors.
 % igras() comes here only if one of the new options is used. The four steps
 % are separate functions: older_, totals_, igras_balance and subtotals_. All
 % of them work on the whole table, one vector entry per cell (column by
@@ -837,29 +837,56 @@ W.Q = [W.Q, r.e/unit];
 W.Y = [W.Y, -r.share/unit; zeros(1, size(W.Y, 2)), 1/unit];
 end
 
-function [x, K, s1, rounds, exact] = subtotals_(y, lines, errors, L, b, s, ...
-                                                lo, hi, reports, tol, slack)
+function [x, K, s1, rounds, exact, worst] = subtotals_(y, lines, errors, ...
+                                        L, b, s, lo, hi, reports, tol, slack)
 % Move the balanced table y to the subtotals b (standard errors s, cells L)
 % and into its limits. lines: variances of the totals, errors: errors of the
 % table as independent ones. A limit that is missed by at most tol counts as
 % met; a cell that exact information determines may miss it by slack. Returns
-% also the gain K of the subtotals, their variances s1, the number of rounds
-% and what exact information determines (exact).
+% also the gain K of the subtotals, their variances s1, the number of rounds,
+% what exact information determines (exact), and the number of the subtotal that
+% fits least (worst, 0 if the table and the subtotals agree within their
+% errors).
 q = struct('y', y, 'errors', errors, 'L', L, 'b', b, 's', s, 'lo', lo, ...
            'hi', hi, 'tol', tol, 'slack', slack, 'A', errors.into(L.'), ...
            'gap', b - L*y, 'most', max(abs(b), L*abs(y)));
 % Subtotals and cells without errors are determined by exact information: they
 % cannot move the table and cannot move.
 q.use = any(errors.of(q.A), 1).';
+q.limit = repmat(1.345, size(b));
 far = zeros(size(b));
 now = solution_(q, s, far);
 rounds = 1;
-if strcmp(reports, 'huber') && any(s > 0)
-    % A subtotal further than 1.345 standard errors from the table is far. The
+% Y*Y.' is the inverse of the covariance matrix of the gaps. Do the subtotals
+% fit the table? The squares of their m independent combinations have the sum
+% Q, with the mean m. fit: gap of a subtotal, given all others, in standard
+% errors.
+Y = now.W.Y;
+near = now.near;
+own = sqrt(sum(Y.^2, 2));
+part = Y.'*q.gap(near);
+alone = s > 0 & ~q.use;
+fit = zeros(size(b));
+fit(alone) = q.gap(alone)./s(alone);
+Q = sum(part.^2) + sum(fit.^2);
+m = size(Y, 2) + sum(alone);
+fit(near) = (Y*part)./max(own, realmin);
+worst = 0;
+if Q > 3.84*m
+    fit = abs(fit);
+    worst = find(fit >= max(fit) - 1e-9*max(fit), 1);
+end
+if strcmp(reports, 'bounded')
+    % The pull of a subtotal is at most that of a gap of 1.96 standard errors.
+    q.limit(near) = min(1.345, 1.96*s(near).*own);
+    q.limit(s == 0) = 1.345;
+end
+if ~strcmp(reports, 'gls') && any(s > 0)
+    % A subtotal further than limit standard errors from the table is far. The
     % right ones are found by exchange: all wrong ones at once as long as their
     % number falls (with three more tries), otherwise only the last one, which
     % always ends. At the edge a subtotal counts as far first.
-    edge = 1.345*s;
+    edge = q.limit.*s;
     enter = edge*(1 - 1e-9);
     fewest = Inf;
     tries = 0;
@@ -889,7 +916,7 @@ if strcmp(reports, 'huber') && any(s > 0)
     end
     if any(far)
         % Their variances give the same table and the standard errors.
-        now = solution_(q, sqrt(max(s.^2, s.*abs(now.r)/1.345)), 0*far);
+        now = solution_(q, sqrt(max(s.^2, s.*abs(now.r)./q.limit)), 0*far);
     end
 end
 x = now.x;
@@ -901,14 +928,14 @@ end
 
 function out = solution_(q, v, far)
 % Table for subtotals with the standard errors v. Those that are far pull it
-% up (far 1) or down (-1) with the constant force 1.345/s instead. The limits
+% up (far 1) or down (-1) with the constant force limit/s instead. The limits
 % follow by the dual active-set method of Goldfarb and Idnani (1983): the cell
 % that misses its limit most is pulled there; a cell at a limit that loses its
 % force on the way is let go.
 near = reshape(find(q.use & far == 0), [], 1);
 pulls = reshape(find(q.use & far ~= 0), [], 1);
 n = numel(near);
-q.f = 1.345*far(pulls)./q.s(pulls);
+q.f = q.limit(pulls).*far(pulls)./q.s(pulls);
 held = zeros(0, 1);
 side = zeros(0, 1);
 nu = zeros(0, 1);
@@ -1050,10 +1077,9 @@ end
 % ---- Standard errors ----------------------------------------------------
 
 function [se, line, group] = standard_errors_(parts, L, K, s1, B, exact)
-% Standard errors of cells, totals and subtotals after step 4. K: gain of
-% the subtotals, s1: their variances in the last round. exact: what exact
-% information determines, it has no error.
-parts = sources_(parts, L);
+% Standard errors of cells, totals and subtotals after step 4. parts: result of
+% sources_(), K: gain of the subtotals, s1: their variances in the last round.
+% exact: what exact information determines, it has no error.
 se = left_('cell', @(x) x, parts, K, s1, exact);
 line = left_('line', @(x) of_(B, x), parts, K, s1, exact);
 group = left_('group', @(x) L*x, parts, K, s1, exact);
@@ -1080,6 +1106,108 @@ function [lower, upper] = interval_(x, se, level)
 z = sqrt(2)*erfinv(level);
 lower = x - z*se;
 upper = x + z*se;
+end
+
+% ---- Doubtful subtotals --------------------------------------------------
+
+function q = doubtful_(y, errors, L, b, s, share, parts, step4)
+% Which figure is wrong where a subtotal and the table disagree? The subtotals
+% b (standard errors s, cells L) and the balanced table y with its errors (as
+% independent ones). share: prior probabilities, parts: result of sources_(),
+% step4: step 4 for other subtotals. Returns the probabilities that a report
+% (p_report) or the value of the table (p_table) is wrong, the mean x of all
+% patterns (see doubt_()) within the limits of the cells, and what
+% doubt_errors_() needs.
+k = numel(b);
+A = errors.into(L.');
+use = any(errors.of(A), 1).';
+gap = b - L*y;
+sure = reshape(find(use & s == 0), [], 1);
+open = reshape(find(use & s > 0), [], 1);
+% What the exact subtotals leave: gaps d of the others, errors E and variances
+% g of their sums
+W = settle_(A(:,sure), s(sure), errors);
+r = pulled_(W, A(:,open));
+E = r.e(1:errors.number,:);
+d = b - L*(y + change_(W.Q*(W.Y.'*gap(sure)), errors));
+g = sum(E.^2, 1).';
+% Smaller standard errors of the reports would only cost digits.
+f = s;
+f(open) = max(max(s(open), 1e-4*sqrt(g)), 1e-4*abs(d(open)).*(g > 0));
+both = [sure; open];
+W = settle_(A(:,both), f(both), errors);
+Y = zeros(k, size(W.Y, 2));
+Y(both,:) = W.Y;
+h = Y.'*gap;
+p_report = zeros(k, 1);
+p_table = p_report;
+if share(1) > 0
+    % A sum that exact information determines: only its reports can be wrong.
+    known = s > 0 & ~use;
+    known(open(g == 0)) = true;
+    z = (Y*h).*s;
+    z(~use) = gap(~use)./s(~use);
+    odds = share(1)/(1 - share(1))/10*exp(.495*z(known).^2);
+    p_report(known) = 1./(1 + 1./odds);
+end
+on = open(g > 0);
+v = s;
+e = h;
+row = zeros(0, 1);
+q = struct('R', zeros(0, k), 'coef', zeros(0, 1), 'O', [], ...
+           'A', {cell(1, numel(parts) + 1)});
+if ~isempty(on)
+    N = cell(1, numel(parts) + 1);
+    for i = 1:numel(parts), N{i} = parts{i}.G; end
+    N{end} = diag(s.^2);
+    E = E(:,g > 0);
+    q = doubt_(E.'*E, f(on), Y, on, h, share, N);
+    if q.reports, p_report(on) = q.p(1:q.reports); end
+    if q.tables, p_table(on) = q.p(q.reports + q.sum); end
+    row = on(q.at);
+    e = h + Y(row,:).'*(q.coef.*q.a);
+    v(on) = 1./sqrt((1 - p_report(on))./f(on).^2 + ...
+                    p_report(on)./(f(on).^2 + q.more.^2));
+end
+% Reports and standard errors that lead to the mean of all patterns, if no cell
+% misses its limit
+new = L*(y + change_(W.Q*e, errors)) + v.^2.*(Y*e);
+b(on) = new(on);
+q = struct('p_report', p_report, 'p_table', p_table, ...
+           'x', step4(b, v, 'gls'), 'K', change_(W.Q, errors)*Y.', ...
+           'R', q.R, 'row', row, 'coef', q.coef, 'O', q.O, 'A', {q.A});
+end
+
+function [se, line, group] = doubt_errors_(parts, L, q, s, x, w, B, exact)
+% Standard errors with doubt: variance of the mean of all patterns (sources of
+% the errors, errors of the subtotals and of wrong figures, differences between
+% the patterns) and the square of its distance from the final table x. q:
+% result of doubtful_(); the other arguments as in standard_errors_().
+se = spread_('cell', @(x) x, parts, q, s, x, w, exact);
+line = spread_('line', @(x) of_(B, x), parts, q, s, x, w, exact);
+group = spread_('group', @(x) L*x, parts, q, s, x, w, exact);
+end
+
+function v = spread_(name, f, parts, q, s, x, w, exact)
+% These standard errors for the sums f of cells (cell, line or group).
+k = f(q.K);
+t = k(:,q.row).*q.coef.';
+u = t*q.O;
+center = k + u*q.R;
+% Variance that errors of the gaps with the covariance matrix N bring
+brought = @(N, A) sum((k*N).*k, 2) + 2*sum((k*N*q.R.').*u, 2) + ...
+                  sum((t*A).*t, 2);
+v = max(brought(diag(s.^2), q.A{end}), 0);
+for i = 1:numel(parts)
+    p = parts{i};
+    v = v + clean_(p.(name) + brought(p.G, q.A{i}) - ...
+                   2*sum(center.*f(p.V), 2), p.size(f));
+end
+d = f(q.x - x);
+d(abs(d) <= 1e-12*f(w)) = 0;
+v = v + d.^2;
+v(exact.(name)) = 0;
+v = sqrt(v);
 end
 
 % ---- Inputs, order of the steps and result ------------------------------
@@ -1332,6 +1460,8 @@ K = zeros(B.cells, k);
 s1 = s_sub.^2;
 exact = [];
 rounds = 0;
+doubts = {};
+wrong = [];
 if fine
     om = phi*w;
     if isnan(phi)
@@ -1351,10 +1481,20 @@ if fine
     % as GRAS may miss the exact total of its line.
     slack = 10*max(tol, 1e-10)*max(max(1, abs(target)), most);
     slack(s > 0) = Inf;
+    slack = min(1e4*small, both(slack));
     source = update(om);
-    [x, K, s1, rounds, exact] = subtotals_(y, given.line + source.line, ...
-        errors(om), L, b_sub - L*offset, s_sub, lo, hi, o.reports, small, ...
-        min(1e4*small, both(slack)));
+    moves = errors(om);
+    step4 = @(b, s, reports) subtotals_(y, given.line + source.line, ...
+        moves, L, b, s, lo, hi, reports, small, slack);
+    [x, K, s1, rounds, exact, worst] = step4(b_sub - L*offset, s_sub, ...
+                                             o.reports);
+    if worst && ~isnan(phi)
+        doubts{end+1} = sprintf(['subtotals and updated table disagree ' ...
+            'more than the standard errors allow, most of all for ' ...
+            'subtotal %d: a subtotal or a total may be wrong, standard ' ...
+            'errors may be too small, or the cells have really changed'], ...
+            worst);
+    end
 end
 % Cells at a limit, also those that the older table or the update put there.
 held = find(w > 0 & (x <= lo + 1e-6*w | x >= hi - 1e-6*w));
@@ -1371,7 +1511,9 @@ if any(w), top = mean(w(w > 0)); end
 se = NaN(B.cells, 1);
 line = NaN(B.n, 1);
 group = NaN(k, 1);
-if isempty(law)
+judged = ~isempty(law);
+parts = {};
+if ~judged
     law = [NaN NaN];
 else
     law = [law(1)*top, law(2)];
@@ -1384,9 +1526,27 @@ else
         parts{3} = imputation_(w, P, D, u, ...
             learned.law(1)*learned.size*u + learned.law(2)*u.^2, B);
     end
-    [se, line, group] = standard_errors_(parts, L, K, s1, B, exact);
-    se(held) = NaN;
+    parts = sources_(parts, L);
 end
+if any(o.doubt) && any(s_sub > 0)
+    wrong = doubtful_(y, moves, L, b_sub - L*offset, s_sub, o.doubt, ...
+                      parts, step4);
+    far = find(wrong.p_report + wrong.p_table > .5);
+    if ~isempty(far)
+        far = sprintf('%d, ', far);
+        doubts{end+1} = ['doubtful subtotals (report or table wrong with a ' ...
+                         'probability above 50%): ' far(1:end-2)];
+    end
+elseif any(o.doubt)
+    doubts{end+1} = ['doubt: there is no subtotal with a standard error, ' ...
+                     'nothing was changed'];
+end
+if judged && isempty(wrong)
+    [se, line, group] = standard_errors_(parts, L, K, s1, B, exact);
+elseif judged
+    [se, line, group] = doubt_errors_(parts, L, wrong, s_sub, x, w, B, exact);
+end
+se(held) = NaN;
 x = x + offset;
 sums = of_(B, x);
 i = 1:nr;
@@ -1398,15 +1558,34 @@ report = struct( ...
     'g', total.g, 'tau', [NaN; NaN], 'phi', phi, 'a', law(1), ...
     'b', law(2), 'factor', total.factor, 'updates', 0, ...
     'held', numel(held), 'rounds', rounds, 'reports', o.reports, ...
-    'level', o.level, 'route', old.route, 'notes', {[notes, total.notes].'});
+    'level', o.level, 'route', old.route, ...
+    'notes', {[notes, total.notes, doubts].'}, 'doubt', []);
 weight = ones(k, 1);
 weight(s_sub > 0) = s_sub(s_sub > 0).^2 ./ s1(s_sub > 0);
 report.subtotals.weight = weight;
+if any(o.doubt)
+    report.doubt = o.doubt;
+    for name = {'p_report', 'p_table'}
+        report.subtotals.(name{1}) = zeros(k, 1);
+        if ~isempty(wrong)
+            report.subtotals.(name{1}) = wrong.(name{1});
+        end
+    end
+end
 if ~isempty(learned)
     report.tau = sqrt(tau2);
     report.updates = learned.updates;
 end
 [lower, upper] = interval_(x, se, o.level);
+% The sign of a cell is known, and so are the bounds of the user.
+lo = old.lo(:);
+hi = old.hi(:);
+lo(x > 0) = max(lo(x > 0), 0);
+hi(x < 0) = min(hi(x < 0), 0);
+lower = max(lower, lo);
+upper = min(upper, hi);
+lower(isnan(se)) = NaN;
+upper(isnan(se)) = NaN;
 data = form(x);
 if o.update
     known = ~isnan(old.prior);
