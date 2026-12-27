@@ -356,14 +356,11 @@ known = ~miss & G ~= 0;
 notes = {};
 top = 0;
 if any(G(:)), top = mean(abs(G(G ~= 0))); end
-phi = sum((A(known) - G(known)).^2)/sum(abs(G(known)));
-% Errors below 0.01% of a mean cell: a smaller phi would make step 4 almost
-% singular, so that rounding decides.
-if ~isfinite(phi) || phi < 1e-8*top
-    phi = 1e-8*top;
-    notes{end+1} = ['the last earlier table predicts the older table ' ...
-                    'without error: phi was set to its lower limit'];
-end
+% Size of the errors, NaN if no cell of the older table is known. Then the
+% latest update of an earlier table tells it.
+share = @(g, x) sum((x - g).^2)/sum(abs(g));
+phi = 0;
+if any(G(:)), phi = share(G(known), A(known)); end
 errors = update_errors_(G, A, miss, B);
 updates = double(~isempty(errors));
 for k = [n-1, n-2]
@@ -378,9 +375,21 @@ for k = [n-1, n-2]
             'to the next one and was left out'], k - 1); %#ok<AGROW>
         continue
     end
+    if isnan(phi), phi = share(g(g ~= 0), x(g ~= 0)); end
     e = update_errors_(g, x, false(size(x)), B);
     errors = [errors; e]; %#ok<AGROW>
     updates = updates + double(~isempty(e));
+end
+% Errors below 0.01% of a mean cell: a smaller phi would make step 4 almost
+% singular, so that rounding decides.
+if isnan(phi)
+    notes = [{['no known older cell and no earlier update tells the size ' ...
+               'of the update errors: phi is unknown']}, notes];
+elseif phi < 1e-8*top
+    phi = 1e-8*top;
+    word = 'the last earlier table predicts the older table';
+    if ~any(known(:)), word = 'an earlier table predicts the next one'; end
+    notes = [{[word ' without error: phi was set to its lower limit']}, notes];
 end
 law = [];
 if ~isempty(errors), law = law_(errors); end
@@ -433,7 +442,8 @@ function out = totals_(z, b, s, tau2, phi, conflict, tol, B, near)
 % Estimate of the totals as gain*b. z: older table without its fixed cells;
 % b, s: new totals and standard errors, net of fixed cells; near: sizes of the
 % totals with fixed cells. S: variances of the totals; grow*grow.' is the
-% covariance of their growth.
+% covariance of their growth; rest: share of the prior estimate, I - gain
+% before the gaps of the totals are closed.
 nr = B.nr;
 n = B.n;
 side = [ones(nr, 1); 2*ones(n - nr, 1)];
@@ -453,8 +463,8 @@ s(none) = 0;
 off = @(v) abs(N.'*v) > tol*max(1, max(abs(v)));
 sums = [whole_(b(side == 1)); whole_(b(side == 2))];
 S = s.^2;
-out = struct('estimate', b, 'gain', eye(n), 'S', S, 'grow', zeros(n), ...
-             'g', NaN, 'factor', 1, 'notes', {notes});
+out = struct('estimate', b, 'gain', eye(n), 'rest', zeros(n), 'S', S, ...
+             'grow', zeros(n), 'g', NaN, 'factor', 1, 'notes', {notes});
 if ~any(s)
     if any(off(b))
         if strcmp(conflict, 'error')
@@ -493,7 +503,8 @@ if any(v == 0 & off(b))
           'table disagree.']);
 end
 v(v == 0) = Inf;
-even = eye(n) - (S.*N)*(N./v.').';
+% x/x and not x*(1/x): what exact totals determine has exactly no share.
+even = eye(n) - (S.*N./v.')*N.';
 if isempty(tau2)
     out.gain = even;
     out.notes{end+1} = ['no earlier table: the growth of the totals is ' ...
@@ -523,11 +534,15 @@ else
     % is larger by many orders (an unknown total) the other one has no digits.
     share = q/(q.'*m);
     M = Q - q*share.';
-    gain = eye(n) - S*M;
-    wide = m*share.' + C*M;
-    other = diag(S) > diag(C);
-    gain(other,:) = wide(other,:);
+    gain = m*share.' + C*M;
+    rest = eye(n) - gain;
+    own = diag(S) <= diag(C);
+    direct = S*M;
+    rest(own,:) = direct(own,:);
+    direct = eye(n) - rest;
+    gain(own,:) = direct(own,:);
     out.gain = gain*even;
+    out.rest = rest;
 end
 out.estimate = even*(out.gain*b);
 % Zero but for rounding is judged by the terms of this total: others may be
@@ -560,19 +575,14 @@ end
 % noise is removed source by source: an error that is known and small, such
 % as that of a rounded total, must not vanish beside a large one.
 
-function M = trim_(M, big)
-% A share below 1e-10 adds less than 1e-10 of the variance of a total.
-M(abs(M) <= 1e-10*big) = 0;
-end
-
-function [P, given, update] = covariance_(w, total, B)
+function [P, given, update, errors] = covariance_(w, total, B)
 % given: source of the new totals, update(om): source of the update, P: the
-% generalized inverse that both need.
+% generalized inverse that both need, errors(om): both as independent errors.
 P = pinv_(gram_(B, w), 1e-10);
-gain = trim_(total.gain, 1);
+gain = total.gain;
 J = P*gain;
-rest = trim_(eye(B.n) - gain, 1);
-grow = trim_(rest*total.grow, abs(rest)*abs(total.grow));
+rest = total.rest;
+grow = trim_(rest*total.grow, abs(rest)*abs(total.grow), 1e-10);
 of = (gain.*total.S.')*gain.' + grow*grow.';
 R = P*of*P;
 top = w.^2 .* size_(P, diag(diag(of)), B);
@@ -581,6 +591,7 @@ given = struct('cell', clean_(w.^2 .* quad_(B, R), top), ...
                'times', @(x) w.*back_(B, R*of_(B, w.*x)), ...
                'size', @(f) f(sqrt(top)).^2);
 update = @(om) updated_(om, w, J, rest, B);
+errors = @(om) errors_(om, w, P, [gain.*sqrt(total.S).', grow], rest, B);
 end
 
 function s = updated_(om, w, J, rest, B)
@@ -596,6 +607,60 @@ end
 function z = updated_times_(x, om, w, J, B)
 z = om.*(x - back_(B, J.'*of_(B, w.*x)));
 z = z - w.*back_(B, J*of_(B, z));
+end
+
+function e = errors_(om, w, P, H, rest, B)
+% The same errors as sums of independent ones of variance 1: u of the update,
+% t of the totals (H: what the totals have of them). into(x): the sums x of
+% cells as x + B'm, one column [x; m] each, where x is 0 in the cells of the
+% tree; of(a): what these sums have of [u; t]; size: size of the errors that
+% an entry of a brings; free: cells that can move; out(z): change of the cells
+% by z = [u; t].
+root = sqrt(om);
+% The totals of a part depend on each other: its least precise line follows
+% from the others, so that small errors stay apart.
+N = parts_(reshape(w > 0, B.nr, B.nc));
+line = sum(H.^2, 2) + sum((rest*gram_(B, om)).*rest, 2);
+[~, last] = max(line.*(N ~= 0) - (N == 0), [], 1);
+side = N(sub2ind(size(N), last, 1:numel(last))).';
+tree = tree_(w, last, B);
+e = struct('number', B.cells + size(H, 2), 'size', [root; sqrt(line)], ...
+           'free', w > 0, ...
+           'into', @(x) errors_into_(x, w > 0, tree, B), ...
+           'of', @(a) errors_of_(a, root, w, P, H, rest, N, last, side, B), ...
+           'out', @(z) errors_out_(z, root, w, P, H, rest, N, last, side, B));
+% Not those that exact totals determine
+alone = reshape(find(e.free & 1 - w.*quad_(B, P) <= 1e-8), 1, []);
+of = e.of(e.into(double((1:B.cells).' == alone)));
+e.free(alone) = any(of, 1);
+end
+
+function a = errors_into_(x, live, tree, B)
+m = zeros(B.n, size(x, 2));
+for k = 1:size(tree, 1)
+    m(tree(k,1),:) = x(tree(k,3),:) - m(tree(k,2),:);
+end
+a = [(x - back_(B, m)).*live; m];
+end
+
+function e = errors_of_(a, root, w, P, H, rest, N, last, side, B)
+x = a(1:B.cells,:);
+m = P*of_(B, w.*x);
+m = m + P*of_(B, w.*(x - back_(B, m)));
+x = x - back_(B, m);
+m = a(B.cells+1:end,:) + m - N*(side.*m(last,:));
+e = [root.*(x + back_(B, rest.'*m)); H.'*m];
+end
+
+function z = errors_out_(e, root, w, P, H, rest, N, last, side, B)
+z = root.*e(1:B.cells,:);
+sums = of_(B, z);
+more = rest*sums + H*e(B.cells+1:end,:);
+more(last,:) = more(last,:) - side.*(N.'*more);
+for twice = 1:2
+    z = z + w.*back_(B, P*(more - sums));
+    sums = of_(B, z);
+end
 end
 
 function s = imputation_(w, P, D, u, o, B)
@@ -638,196 +703,332 @@ for k = 1:numel(parts)
 end
 end
 
-function v = total_(parts, name)
-v = parts{1}.(name);
-for k = 2:numel(parts), v = v + parts{k}.(name); end
-end
-
-function v = column_(p, parts, free)
-% Column p of the covariance matrix of the cells that can move (free).
-e = double((1:numel(free)).' == p);
-v = zeros(numel(free), 1);
-for k = 1:numel(parts)
-    times = parts{k}.times;
-    v = v + times(e);
-end
-v(~free) = 0;
-end
-
 % ---- Step 4: subtotals and limits of the cells --------------------------
+% Step 4 changes the table by conditions: its subtotals, whose own errors have
+% the standard deviations s, and cells that are held at a limit (s = 0).
+% Conditions can depend on each other but for errors that are smaller by many
+% orders, such as those of precise subtotals and totals. These errors decide
+% then, and must not be lost in the rounding of the larger ones. Which
+% conditions depend on each other is therefore found with the sums of cells
+% themselves: they consist of whole numbers, so that zero is easy to see.
+% Every sum is written as x + B'm: m is the part that the totals determine.
 
-function x = limited_(start, lo, hi, tol, column, least)
-% Point nearest to start with lo <= x <= hi in the metric of a covariance
-% matrix whose columns are column(p): dual active-set method of Goldfarb and
-% Idnani (1983). The solution is unique. least: a cell with a smaller variance
-% cannot move.
-x = start;
+function tree = tree_(w, roots, B)
+% Tree of the largest cells of every connected part of the table, from the
+% lines roots. Every row [line, start, cell] joins one more line to the line
+% start by a cell.
+w = reshape(w, B.nr, B.nc);
+tree = zeros(0, 3);
+most = zeros(B.n, 1);
+near = zeros(B.n, 1);
+inside = false(B.n, 1);
+for first = reshape(roots, 1, [])
+    line = first;
+    while true
+        inside(line) = true;
+        v = zeros(B.n, 1);
+        if line <= B.nr
+            v(B.nr+1:end) = w(line,:);
+        else
+            v(1:B.nr) = w(:,line-B.nr);
+        end
+        near(v > most) = line;
+        most = max(most, v);
+        most(inside) = 0;
+        [top, line] = max(most);
+        if top == 0, break; end
+        i = min(line, near(line));
+        j = max(line, near(line)) - B.nr;
+        tree(end+1,:) = [line, near(line), i + (j - 1)*B.nr]; %#ok<AGROW>
+    end
+end
+end
+
+function x = trim_(x, big, tol)
+% x without the entries that are only rounding noise of their terms (big).
+x(abs(x) <= tol*big) = 0;
+end
+
+function W = settle_(a, s, errors)
+% Independent combinations Y of the conditions a (one column [x; m] each); the
+% first ones have the own errors s. The combinations are uncorrelated errors
+% of variance 1, with the coefficients Q on the independent errors of the
+% table and on the own ones. So Y*Y.' is the inverse of the covariance matrix
+% of the conditions. First elimination from the largest error down (steps S
+% with the largest error in row): it keeps apart what differs by many orders.
+% Then the combinations are made orthogonal from the smallest up.
+[n, k] = size(a);
+own = n+1:n+numel(s);
+of = @(x) [errors.of(x(1:n,:)); s.*x(own,:)];
+big = [errors.size; s; zeros(k - numel(s), 1)];
+whole = [a; eye(k)];
+A = whole;
+S = zeros(n + k, 0);
+row = zeros(0, 1);
+while ~isempty(A)
+    [top, i] = max(abs(A).*big, [], 1);
+    [top, j] = max(top);
+    if top == 0, break; end
+    i = i(j);
+    v = A(:,j);
+    S = [S, v]; %#ok<AGROW>
+    row = [row; i]; %#ok<AGROW>
+    A(:,j) = [];
+    f = A(i,:)/v(i);
+    A = trim_(A - v*f, abs(A) + abs(v)*abs(f), 1e-10);
+    A(i,:) = 0;
+end
+E = of(S);
+Q = zeros(size(E, 1), 0);
+Y = zeros(k, 0);
+for j = numel(row):-1:1
+    q = E(:,j);
+    y = S(n+1:end,j);
+    for twice = 1:2
+        g = Q.'*q;
+        q = q - Q*g;
+        y = y - Y*g;
+    end
+    unit = sqrt(sum(q.^2));
+    Q = [Q, q/unit]; %#ok<AGROW>
+    Y = [Y, y/unit]; %#ok<AGROW>
+end
+if ~isempty(A)
+    % Exact conditions that depend on each other: contradictions are only
+    % rounding and are averaged.
+    d = sqrt(sum(of(whole).^2, 1)).';
+    [O, ~] = qr(A(n+1:end,:).*d, 0);
+    Y = Y - (O*(O.'*(Y.*d)))./d;
+end
+W = struct('of', of, 'size', big, 'S', S, 'row', row, 'Q', Q, 'Y', Y);
+end
+
+function r = pulled_(W, a)
+% Forces of 1 that pull at the sums a of cells: change e of the errors, and
+% what the conditions lose of their own forces (share). First what the
+% conditions leave of the sums (a), then the conditions give way by their own
+% errors.
+A = [a; zeros(size(W.Y, 1), size(a, 2))];
+R = W.S(W.row,:);
+f = A(W.row,:);
+for j = 1:numel(W.row)
+    f(j,:) = f(j,:)/R(j,j);
+    on = j+1:numel(W.row);
+    part = R(on,j)*f(j,:);
+    f(on,:) = trim_(f(on,:) - part, abs(f(on,:)) + abs(part), 1e-10);
+end
+A = trim_(A - W.S*f, abs(A) + abs(W.S)*abs(f), 1e-10);
+A(W.row,:) = 0;
+E = W.of(A);
+g = W.Q.'*E;
+loss = A(size(a, 1)+1:end,:);
+share = trim_(W.Y*g - loss, abs(W.Y)*abs(g) + abs(loss), 1e-12);
+r = struct('a', A, 'e', E - W.Q*g, 'share', share);
+end
+
+function W = add_(W, r)
+% W with one more condition, for which r is the result of pulled_().
+unit = sqrt(sum(r.e.^2));
+[~, i] = max(abs(r.a).*W.size);
+W.row = [W.row; i];
+W.size = [W.size; 0];
+W.S = [W.S, r.a; zeros(1, size(W.S, 2)), 1];
+W.Q = [W.Q, r.e/unit];
+W.Y = [W.Y, -r.share/unit; zeros(1, size(W.Y, 2)), 1/unit];
+end
+
+function [x, K, s1, rounds, exact] = subtotals_(y, lines, errors, L, b, s, ...
+                                                lo, hi, reports, tol, slack)
+% Move the balanced table y to the subtotals b (standard errors s, cells L)
+% and into its limits. lines: variances of the totals, errors: errors of the
+% table as independent ones. A limit that is missed by at most tol counts as
+% met; a cell that exact information determines may miss it by slack. Returns
+% also the gain K of the subtotals, their variances s1, the number of rounds
+% and what exact information determines (exact).
+q = struct('y', y, 'errors', errors, 'L', L, 'b', b, 's', s, 'lo', lo, ...
+           'hi', hi, 'tol', tol, 'slack', slack, 'A', errors.into(L.'), ...
+           'gap', b - L*y, 'most', max(abs(b), L*abs(y)));
+% Subtotals and cells without errors are determined by exact information: they
+% cannot move the table and cannot move.
+q.use = any(errors.of(q.A), 1).';
+far = zeros(size(b));
+now = solution_(q, s, far);
+rounds = 1;
+if strcmp(reports, 'huber') && any(s > 0)
+    % A subtotal further than 1.345 standard errors from the table is far. The
+    % right ones are found by exchange: all wrong ones at once as long as their
+    % number falls (with three more tries), otherwise only the last one, which
+    % always ends. At the edge a subtotal counts as far first.
+    edge = 1.345*s;
+    enter = edge*(1 - 1e-9);
+    fewest = Inf;
+    tries = 0;
+    while true
+        r = now.r;
+        wrong = find((far == 0 & s > 0 & abs(r) > enter) | ...
+                     (far ~= 0 & far.*r < edge*(1 - 1e-9)));
+        if isempty(wrong), break; end
+        if rounds == 1000
+            error('migras:convergence', ['The weights of the subtotals did ' ...
+                  'not settle.']);
+        end
+        if numel(wrong) < fewest
+            fewest = numel(wrong);
+            tries = 3;
+        elseif tries > 0
+            tries = tries - 1;
+        else
+            wrong = wrong(end);
+        end
+        back = wrong(far(wrong) ~= 0);
+        far(wrong) = sign(r(wrong));
+        far(back) = 0;
+        enter(back) = edge(back)*(1 + 1e-9);
+        now = solution_(q, s, far);
+        rounds = rounds + 1;
+    end
+    if any(far)
+        % Their variances give the same table and the standard errors.
+        now = solution_(q, sqrt(max(s.^2, s.*abs(now.r)/1.345)), 0*far);
+    end
+end
+x = now.x;
+s1 = now.s1;
+K = zeros(numel(y), numel(b));
+if ~isempty(now.near), K(:,now.near) = change_(now.W.Q, errors)*now.W.Y.'; end
+exact = struct('cell', ~errors.free, 'line', lines == 0, 'group', ~q.use);
+end
+
+function out = solution_(q, v, far)
+% Table for subtotals with the standard errors v. Those that are far pull it
+% up (far 1) or down (-1) with the constant force 1.345/s instead. The limits
+% follow by the dual active-set method of Goldfarb and Idnani (1983): the cell
+% that misses its limit most is pulled there; a cell at a limit that loses its
+% force on the way is let go.
+near = reshape(find(q.use & far == 0), [], 1);
+pulls = reshape(find(q.use & far ~= 0), [], 1);
+n = numel(near);
+q.f = 1.345*far(pulls)./q.s(pulls);
 held = zeros(0, 1);
 side = zeros(0, 1);
 nu = zeros(0, 1);
-A = zeros(numel(x), 0);
-for pass = 1:20*numel(x)+100 %#ok<NASGU>
-    over = max(lo - x, x - hi) - tol;
+cells = zeros(size(q.A, 1), 0);
+[W, x, force] = state_(q, v, near, pulls, held, side, cells);
+out = struct('near', near, 'W', W, 's1', v.^2);
+% Whether exact information contradicts itself does not depend on the pulls,
+% which can move the table very far before they are settled.
+judge = isempty(pulls);
+lost = missed_(q, x);
+if judge && ~isempty(lost)
+    error('migras:bounds', ['Exact subtotal %d contradicts the totals or ' ...
+          'the other exact subtotals.'], lost);
+end
+% On the way table, forces and W are changed step by step (sure false).
+% Nothing is concluded from them before they are calculated anew.
+sure = true;
+tol = q.tol;
+steps = 20*numel(q.y) + 100;
+while true
+    over = max(q.lo - x, x - q.hi) - tol;
     over(held) = -Inf;
     [worst, p] = max(over);
-    if worst <= 0
-        at = hi(held);
-        at(side > 0) = lo(held(side > 0));
-        if ~isempty(held)
-            V = root_(side.*A(held,:), 1e-14);
-            x = start + (A*V)*(V.'*(side.*(at - start(held))));
+    stuck = false;
+    if worst > 0
+        steps = steps - 1;
+        if steps == 0, no_table_(); end
+        up = 1;
+        if q.lo(p) <= x(p), up = -1; end
+        own = 0;
+        cell = q.errors.into(double((1:numel(q.y)).' == p));
+        while true
+            r = pulled_(W, cell);
+            way = up*change_(r.e, q.errors);
+            loss = up*side.*r.share(n+1:end);
+            full = Inf;
+            if up*way(p) > 0
+                full = max(q.lo(p) - x(p), x(p) - q.hi(p))/(up*way(p));
+            end
+            back = Inf(numel(held), 1);
+            back(loss > 0) = nu(loss > 0)./loss(loss > 0);
+            [part, j] = min([back; Inf]);
+            step = min(full, part);
+            stuck = step == Inf;
+            if stuck, break; end
+            if full < Inf, x = x + step*way; end
+            nu = nu - step*loss;
+            own = own + step;
+            if step == full, break; end
+            held(j) = [];
+            side(j) = [];
+            nu(j) = [];
+            cells(:,j) = [];
+            W = settle_([q.A(:,near), cells], v(near), q.errors);
+            sure = false;
         end
-        x = min(max(x, lo), hi);
-        x(held) = at;
-        return
+        if ~stuck
+            W = add_(W, r);
+            held = [held; p]; %#ok<AGROW>
+            side = [side; up]; %#ok<AGROW>
+            nu = [nu; own]; %#ok<AGROW>
+            cells = [cells, cell]; %#ok<AGROW>
+            sure = false;
+            continue
+        end
     end
-    s = 1;
-    if lo(p) <= x(p), s = -1; end
-    a = s*column(p);
-    own = 0;
-    while true
-        r = zeros(0, 1);
-        if ~isempty(held)
-            V = root_(side.*A(held,:), 1e-14);
-            r = V*(V.'*(side.*a(held)));
-            r(abs(r) <= 1e-12*(abs(V)*(abs(V).'*abs(a(held))))) = 0;
-        end
-        z = a - A*r;
-        whole = Inf;
-        if s*z(p) > least(p)
-            if s > 0, whole = lo(p) - x(p); else, whole = x(p) - hi(p); end
-            whole = whole/(s*z(p));
-        end
-        back = Inf(numel(r), 1);
-        back(r > 0) = nu(r > 0)./r(r > 0);
-        [part, j] = min([back; Inf]);
-        step = min(whole, part);
-        if ~isfinite(step)
-            % Exact information determines this cell: it can only miss its
-            % limit by rounding.
-            if worst > 1e4*tol(p), no_table_(); end
-            tol(p) = Inf;
-            x = limited_(start, lo, hi, tol, column, least);
-            return
-        end
-        if isfinite(whole), x = x + step*z; end
-        nu = nu - step*r;
-        own = own + step;
-        if step == whole, break; end
-        held(j) = [];
-        side(j) = [];
-        nu(j) = [];
-        A(:,j) = [];
+    if ~sure
+        [W, x, force] = state_(q, v, near, pulls, held, side, cells);
+        nu = max(side.*force(n+1:end), 0);
+        sure = true;
+    elseif stuck
+        % Exact information determines this cell: it can only miss its limit by
+        % rounding.
+        if judge && worst > q.slack(p), no_table_(); end
+        tol(p) = Inf;
+    else
+        break
     end
-    held = [held; p]; %#ok<AGROW>
-    side = [side; s]; %#ok<AGROW>
-    nu = [nu; own]; %#ok<AGROW>
-    A = [A, a]; %#ok<AGROW>
 end
-no_table_();
+x = min(max(x, q.lo), q.hi);
+x(held) = ends_(q, held, side);
+if judge && ~isempty(missed_(q, x)), no_table_(); end
+out.x = x;
+% A precise subtotal is missed by less than the rounding of its value.
+out.r = q.b - q.L*x;
+out.r(near) = v(near).^2 .* force(1:n);
+end
+
+function [W, x, force] = state_(q, v, near, pulls, held, side, cells)
+% Table and forces from all conditions.
+W = settle_([q.A(:,near), cells], v(near), q.errors);
+h = W.Y.'*[q.gap(near); ends_(q, held, side) - q.y(held)];
+e = W.Q*h;
+force = W.Y*h;
+if ~isempty(pulls)
+    r = pulled_(W, q.A(:,pulls));
+    e = e + r.e*q.f;
+    force = force - r.share*q.f;
+end
+x = q.y + change_(e, q.errors);
+end
+
+function at = ends_(q, held, side)
+at = q.hi(held);
+at(side > 0) = q.lo(held(side > 0));
+end
+
+function z = change_(e, errors)
+% Change of the cells by the errors e of the table; the rest of e belongs to
+% the conditions.
+z = errors.out(e(1:errors.number,:)).*errors.free;
+end
+
+function k = missed_(q, x)
+k = find(q.s == 0 & abs(q.b - q.L*x) > 1e-6*q.most, 1);
 end
 
 function no_table_()
 error('migras:bounds', ['No table meets the exact totals, exact subtotals ' ...
       'and bounds.']);
-end
-
-function [x, K, s1, rounds, exact] = subtotals_(y, parts, L, b, s, lo, ...
-                                                hi, reports)
-% Move the balanced table y to the subtotals b (standard errors s, cells L)
-% and into its limits. parts: sources of error. Returns also the gain K of the
-% subtotals, their variances s1, the number of rounds and what exact
-% information determines (exact).
-parts = sources_(parts, L);
-exact = struct('cell', total_(parts, 'cell') == 0, ...
-               'line', total_(parts, 'line') == 0, ...
-               'group', total_(parts, 'group') == 0);
-solution = @(s1, far) pulled_(y, parts, L, b, s, lo, hi, exact, s1, far);
-none = zeros(size(b));
-s1 = s.^2;
-[x, K] = solution(s1, none);
-rounds = 1;
-own = s > 0;
-if strcmp(reports, 'gls') || ~any(own), return; end
-% A subtotal further than 1.345 standard errors from the table is far. The
-% right ones are found by exchange: all wrong ones at once as long as their
-% number falls (with three more tries), otherwise only the last one, which
-% always ends. At the edge a subtotal counts as far first.
-edge = 1.345*s;
-enter = edge*(1 - 1e-9);
-far = none;
-fewest = Inf;
-tries = 0;
-while true
-    r = b - L*x;
-    wrong = find((far == 0 & own & abs(r) > enter) | ...
-                 (far ~= 0 & far.*r < edge*(1 - 1e-9)));
-    if isempty(wrong), break; end
-    if rounds == 1000
-        error('migras:convergence', ['The weights of the subtotals did ' ...
-              'not settle.']);
-    end
-    if numel(wrong) < fewest
-        fewest = numel(wrong);
-        tries = 3;
-    elseif tries > 0
-        tries = tries - 1;
-    else
-        wrong = wrong(end);
-    end
-    back = wrong(far(wrong) ~= 0);
-    far(wrong) = sign(r(wrong));
-    far(back) = 0;
-    enter(back) = edge(back)*(1 + 1e-9);
-    [x, K] = solution(s1, far);
-    rounds = rounds + 1;
-end
-if any(far)
-    % Their variances give the same table and the standard errors.
-    s1 = max(s1, s.*abs(r)/1.345);
-    [x, K] = solution(s1, none);
-end
-end
-
-function [x, K] = pulled_(y, parts, L, b, s, lo, hi, exact, s1, far)
-% Table for subtotals with the variances s1 and their gain K. Subtotals that
-% are far pull it up (far 1) or down (-1) with the constant force 1.345/s
-% instead. Exact information determines the cells and subtotals without
-% variance: they cannot move and cannot move the table.
-w = abs(y);
-tol = 1e-10*max(w, 1e-4*max(w));
-G = total_(parts, 'G');
-VL = total_(parts, 'V');
-VL(exact.cell,:) = 0;
-missed = @(x) find(s == 0 & abs(b - L*x) > 1e-6*max(abs(b), L*w), 1);
-near = ~exact.group & far == 0;
-pull = ~exact.group & far ~= 0;
-K = zeros(numel(y), numel(b));
-if any(near)
-    % Not pinv_(): this product keeps its digits if some subtotals almost
-    % determine each other.
-    V = root_(G(near,near) + diag(s1(near)), 1e-12);
-    K(:,near) = (VL(:,near)*V)*V.';
-end
-% The forces of all subtotals in one vector: an empty selection from a single
-% subtotal has no column and would empty the table.
-force = zeros(size(b));
-force(pull) = 1.345*far(pull)./s(pull);
-x = y + VL*force;
-x = x + K*(b - L*x);
-wrong = missed(x);
-if ~isempty(wrong)
-    error('migras:bounds', ['Exact subtotal %d contradicts the totals or ' ...
-          'the other exact subtotals.'], wrong);
-end
-if any(x < lo - tol | x > hi + tol)
-    least = 1e-10*total_(parts, 'cell');
-    least(exact.cell) = Inf;
-    column = @(p) column_(p, parts, ~exact.cell) - K*VL(p,:).';
-    x = limited_(x, lo, hi, tol, column, least);
-    if ~isempty(missed(x)), no_table_(); end
-end
-x = min(max(x, lo), hi);
 end
 
 function [low, high] = cell_limits_(y, lo, hi)
@@ -1086,7 +1287,9 @@ offset(fixed) = lo(fixed);
 z = old.Z(:);
 z(fixed) = 0;
 net = b - of_(B, offset);
-total = totals_(z, net, s, tau2, phi, o.conflict, tol, B, ...
+prior = phi;
+if ~isempty(learned) && isnan(phi), prior = 1e-8*learned.size; end
+total = totals_(z, net, s, tau2, prior, o.conflict, tol, B, ...
                 max(max(1, abs(b)), of_(B, abs(offset))));
 target = b + (total.estimate - net);
 up = of_(B, double(z > 0)) > 0;
@@ -1112,24 +1315,46 @@ lo(fixed) = 0;
 hi(fixed) = 0;
 [lo, hi] = cell_limits_(y, lo, hi);
 x = min(max(y, lo), hi);
-off = abs(y - x)./max(max(w, 1e-4*max(w)), 1e-300);
-[P, given, update] = covariance_(w, total, B);
+% Smaller misses of a limit are cut off: 1e-10 of the cell or 1e-14 of the
+% largest cell in its row and in its column, the smaller one.
+form = @(v) reshape(v, nr, B.nc);
+most = [max(form(w), [], 2); max(form(w), [], 1).'];
+both = @(v) reshape(min(v(1:nr), v(nr+1:end).'), [], 1);
+small = 1e-10*max(w, 1e-4*both(most));
+off = abs(y - x);
+fine = k > 0 || any(off > small);
+law = [];
+if ~isempty(learned), law = learned.law; end
+if fine || ~isempty(law)
+    [P, given, update, errors] = covariance_(w, total, B);
+end
 K = zeros(B.cells, k);
 s1 = s_sub.^2;
 exact = [];
 rounds = 0;
-if k > 0 || any(off > 1e-10)
-    om = w;
-    if ~isempty(learned)
-        om = phi*w;
-    elseif any(s_sub > 0) || (any(s > 0) && (k > 0 || any(off > 1e-6)))
-        error('migras:input', ['Subtotals with standard errors, and ' ...
-              'subtotals or bounds together with uncertain totals, need ' ...
-              'at least one earlier table in history: without it the size ' ...
-              'of the update errors is unknown.']);
+if fine
+    om = phi*w;
+    if isnan(phi)
+        if any(s_sub > 0) || (any(s > 0) && (k > 0 || any(off > 1e4*small)))
+            word = 'at least one earlier table in history';
+            if ~isempty(learned)
+                word = 'a known older cell or one more earlier table';
+            end
+            error('migras:input', ['Subtotals with standard errors, and ' ...
+                  'subtotals or bounds together with uncertain totals, ' ...
+                  'need %s: without it the size of the update errors is ' ...
+                  'unknown.'], word);
+        end
+        om = w;
     end
-    [x, K, s1, rounds, exact] = subtotals_(y, {update(om), given}, L, ...
-        b_sub - L*offset, s_sub, lo, hi, o.reports);
+    % A cell that exact information determines may miss its limit only as far
+    % as GRAS may miss the exact total of its line.
+    slack = 10*max(tol, 1e-10)*max(max(1, abs(target)), most);
+    slack(s > 0) = Inf;
+    source = update(om);
+    [x, K, s1, rounds, exact] = subtotals_(y, given.line + source.line, ...
+        errors(om), L, b_sub - L*offset, s_sub, lo, hi, o.reports, small, ...
+        min(1e4*small, both(slack)));
 end
 % Cells at a limit, also those that the older table or the update put there.
 held = find(w > 0 & (x <= lo + 1e-6*w | x >= hi - 1e-6*w));
@@ -1146,9 +1371,10 @@ if any(w), top = mean(w(w > 0)); end
 se = NaN(B.cells, 1);
 line = NaN(B.n, 1);
 group = NaN(k, 1);
-law = [NaN NaN];
-if ~isempty(learned) && ~isempty(learned.law)
-    law = [learned.law(1)*top, learned.law(2)];
+if isempty(law)
+    law = [NaN NaN];
+else
+    law = [law(1)*top, law(2)];
     parts = {update(law(1)*w + law(2)*w.^2), given};
     if any(old.u(:) > 0)
         u = old.u(:);
@@ -1181,7 +1407,6 @@ if ~isempty(learned)
     report.updates = learned.updates;
 end
 [lower, upper] = interval_(x, se, o.level);
-form = @(v) reshape(v, nr, B.nc);
 data = form(x);
 if o.update
     known = ~isnan(old.prior);

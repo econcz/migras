@@ -1,6 +1,6 @@
 function test_corrections()
 %TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
-% cases2.csv is shared by all ports: inputs and results of 69 calls, one value
+% cases2.csv is shared by all ports: inputs and results of 88 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,11 +9,12 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases2.csv'));
-assert(numel(saved) == 69);
+assert(numel(saved) == 88);
 cases_(saved);
 balance_();
 inputs_();
 rules_();
+precise_();
 fprintf('migras: version 2.0.2 reproduces %d more cases.\n', numel(saved));
 end
 
@@ -268,6 +269,13 @@ for old = {a.history, {}}
     end
     assert(max(abs(y{2}(:)./y{1}(:) - 1)) < 1e-12);
 end
+for k = 1:2
+    f = run_(a, 'b_row', unit(k)*r, 'b_col', 1.02*unit(k)*c, ...
+             'ival', unit(k)*z, 'history', {}, 'se_row', 0, ...
+             'se_col', 0, 'conflict', 'rescale');
+    y{k} = f.x/unit(k);
+end
+assert(max(abs(y{2}(:)./y{1}(:) - 1)) < 1e-6);
 % The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing else
 % is said.
 turned = {'b_row', sum(x, 1), 'b_col', sum(x, 2)};
@@ -292,6 +300,37 @@ notes_(run_(a, 'history', {1.02*by*x, by*x}), ...
 notes_(run_(a, 'bounds', limits_([1 NaN 9])), '1 cell is at a limit');
 notes_(run_(a, 'bounds', limits_([1 NaN 9; 11 NaN 31])), ...
        '2 cells are at a limit');
+end
+
+function precise_()
+% Very precise information: rules that no saved case can hold.
+% A cell that exact totals determine can miss its limit only by rounding. Then
+% it is put there, and the total is missed by as much.
+a = struct('b_row', 1, 'b_col', 1, 'ival', 1, 'se_row', 0);
+f = run_(a, 'bounds', [1 + 5e-10, NaN]);
+assert(abs(f.x - 1 - 5e-10) < 1e-13);
+fails_(@() run_(a, 'bounds', [1 + 5e-7, NaN]), 'bounds', ...
+       'o table meets the exact totals, exact subtotals and bounds');
+% If no cell of the older table is known, the update before it tells the size
+% of the errors; without one it is unknown.
+before = [8 12; 12 8];
+a = struct('b_row', [20 20], 'b_col', [20 20], 'ival', NaN(2), ...
+           'a_row', [20 20], 'a_col', [20 20]);
+f = run_(a, 'history', {before, 10*ones(2)});
+assert(abs(f.reconcile.phi - .4) < 1e-12);
+f = run_(a, 'history', {before});
+assert(isnan(f.reconcile.phi));
+notes_(f, 'phi is unknown');
+fails_(@() run_(a, 'history', {before}, 'b_sub', 12, 'se_sub', .1, ...
+                'sub', [1 0 0 0]), ...
+       'input', 'need a known older cell or one more earlier table');
+notes_(run_(a, 'history', {before, before}), ...
+       ['an earlier table predicts the next one without error: phi was ' ...
+        'set to its lower limit']);
+% The interval of a level next to 1 is finite.
+a = struct('b_row', [20 20], 'b_col', [20 20], 'ival', 10*ones(2));
+f = run_(a, 'history', {before}, 'level', 1 - 2^-53);
+assert(all(abs((f.upper(:) - f.x(:))./f.se(:) - 8.292361075814) < 1e-8));
 end
 
 function b = limits_(cells)
