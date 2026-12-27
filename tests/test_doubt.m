@@ -1,6 +1,6 @@
 function test_doubt()
 %TEST_DOUBT Version 2.1: doubt, bounded weights, message, cut intervals.
-% cases3.csv is shared by all ports: inputs and results of 54 calls, one value
+% cases3.csv is shared by all ports: inputs and results of 71 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,7 +9,7 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases3.csv'));
-assert(numel(saved) == 54);
+assert(numel(saved) == 71);
 cases_(saved);
 average_();
 errors_(saved);
@@ -87,12 +87,13 @@ end
 end
 
 function k = named_(f, text)
-% The numbers of the subtotals in the note with this text, 0 without it.
+% The numbers of the subtotals in the note with this text, 0 without it. A note
+% has to name a subtotal: there is no subtotal 0.
 k = 0;
 for note = reshape(f.reconcile.notes, 1, [])
     if ~isempty(strfind(note{1}, text)) %#ok<STREMP>
         part = regexp(note{1}, ['(for subtotal |above 50%\): )' ...
-                                '([0-9, ]+)'], 'tokens', 'once');
+                                '([1-9][0-9, ]*)'], 'tokens', 'once');
         k = sscanf(part{end}, '%d,').';
         return
     end
@@ -257,7 +258,7 @@ end
 function inputs_(saved)
 % Wrong values are explained.
 a = args_(saved, 'usual');
-for bad = {NaN, 'yes', '0.02', [true false], -.1, .6, 1, [.1 .1 .1], {.1}, ...
+for bad = {NaN, 'yes', '0.02', [true false], -.1, .51, 1, [.1 .1 .1], {.1}, ...
            struct('a', .1), Inf, 1i, [.1 NaN]}
     fails_(@() igras(a{:}, 'doubt', bad{1}), ['doubt must be true, false, ' ...
            'or one or two numbers from 0 to 0.5']);
@@ -267,11 +268,24 @@ fails_(@() igras(a{:}, 'reports', 'best'), ...
 fails_(@() hand_(repmat(410, 1, 11), 4, 'doubt', true), ...
        'more than 10 subtotals report the same sum');
 hand_(repmat(410, 1, 10), 4, 'doubt', true);
-% Without a subtotal there is nothing to doubt.
-a = args_(saved, 'no_subtotal');
-f = igras(a{:}, 'doubt', true);
-assert(any(~cellfun('isempty', strfind(f.reconcile.notes, ...
-                                       'nothing was changed'))));
+% ... also beside the reports of other sums
+for name = {'sub', 'b_sub', 'se_sub'}
+    k = 2*find(strcmp(a(1:2:end), name{1}));
+    a{k} = a{k}([ones(1, 11) 2 3],:);
+end
+fails_(@() igras(a{:}, 'doubt', true), ...
+       'more than 10 subtotals report the same sum');
+% The largest share that is allowed
+f = hand_(410, 4, 'doubt', .5);
+assert(isequal(f.reconcile.doubt, [.5 .5]));
+% Without an uncertain subtotal there is nothing to doubt.
+for name = {'no_subtotal', 'only_exact'}
+    a = args_(saved, name{1});
+    f = igras(a{:}, 'doubt', [.05 0]);
+    assert(any(~cellfun('isempty', strfind(f.reconcile.notes, ...
+                                           'nothing was changed'))));
+    assert(isequal(f.reconcile.doubt, [.05 0]));
+end
 end
 
 function bounded_()

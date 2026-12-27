@@ -1125,7 +1125,7 @@ addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2', 'migras/tests')
 test_migras
 ```
 
-The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS, the integration with mtmpinvi and the additions of versions 2.0 and 2.1, in MATLAB and GNU Octave. `tests/cases.csv`, `tests/cases2.csv` and `tests/cases3.csv` hold 179 calls with their results; the tests of all five packages reproduce them. The intentionally conflicting reduced prior of one test produces first-stage warnings.
+The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS, the integration with mtmpinvi and the additions of versions 2.0 and 2.1, in MATLAB and GNU Octave. `tests/cases.csv`, `tests/cases2.csv` and `tests/cases3.csv` hold 196 calls with their results; the tests of all five packages reproduce them. The intentionally conflicting reduced prior of one test produces first-stage warnings.
 
 ## What's New in 2.1.0
 
