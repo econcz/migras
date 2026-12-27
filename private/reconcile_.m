@@ -136,7 +136,7 @@ function v = even_(v, M, big)
 v = v - big.*(M*((M.'*v)./(abs(M).'*big)));
 end
 
-function z = nonnegative_(q, u, sg, d, N, B, slack)
+function z = nonnegative_(q, u, sg, d, N, B, whole)
 % min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0. The cells are
 % z = max(y, 0) with y - q = u sg (m(i) + m(j)), one multiplier m per line, and
 % the function of m to be minimized consists of quadratic pieces: Newton steps,
@@ -144,11 +144,12 @@ function z = nonnegative_(q, u, sg, d, N, B, slack)
 % is y and not m, which can be larger by many orders. N: separate blocks of
 % missing cells, see parts_(); in each of them the totals d of the rows and of
 % the columns agree. The gap of a line is compared with its size: a small line
-% must not be lost beside a large one. slack: what a line may miss because its
-% total or its known cells are rounded.
+% must not be lost beside a large one. whole: size of the lines with their
+% known cells; a line may miss 1e-6 of it, because its total or its known cells
+% are rounded.
 live = any(N, 2);
 big = max(abs(d), of_(B, q));
-limit = max(1e-8*max(big), slack);
+limit = max(1e-8*max(big), 1e-6*whole);
 unit = eye(B.n);
 y = q;
 terms = q;
@@ -225,11 +226,13 @@ if any(abs(of_(B, sg.*best) - d) > limit)
           'a_row and a_col with the signs of the last earlier table; ' ...
           'supply a cell that changed its sign.']);
 end
-% Rounding noise in cells that are zero: small beside the values that the cell
-% has passed through and beside both of its lines.
-lines = min(big(1:B.nr), big(B.nr+1:end).');
+% Rounding noise in cells that are zero: small beside both of their lines (with
+% the known cells) and beside the start value of the cell or the values that it
+% has passed through.
+whole = max(whole, big);
+lines = min(whole(1:B.nr), whole(B.nr+1:end).');
 z = best;
-z(z <= min(1e-10*terms, 1e-12*lines(:))) = 0;
+z(z <= min(max(1e-10*terms, 1e-6*q), 1e-12*lines(:))) = 0;
 end
 
 function [A, u, miss] = complete_(A, miss, G, r, c, B)
@@ -292,7 +295,7 @@ if any(miss(:))
     rest(rest == 0) = 1;
     d = d - abs(d).*(N*(gap./rest));
     d(full) = 0;
-    z = nonnegative_(q(:), u(:), sg(:), d, N, B, 1e-6*near);
+    z = nonnegative_(q(:), u(:), sg(:), d, N, B, near);
     A = A + sg.*reshape(z, size(A));
 end
 end

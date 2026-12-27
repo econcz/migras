@@ -1,6 +1,6 @@
 function test_corrections()
 %TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
-% cases2.csv is shared by all ports: inputs and results of 67 calls, one value
+% cases2.csv is shared by all ports: inputs and results of 69 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,7 +9,7 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases2.csv'));
-assert(numel(saved) == 67);
+assert(numel(saved) == 69);
 cases_(saved);
 balance_();
 inputs_();
