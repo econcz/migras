@@ -8,9 +8,9 @@
 
 The second stage can be used on its own ("pure GRAS"): a complete table, e.g. last year's accounts, is rebalanced to new totals without the imputation (`igras_balance` or `igras(..., 'impute', false)`); it then needs no other package.
 
-Version 2.0 also works with uncertain data. The new totals may have standard errors and may disagree, sums of some cells (*subtotals*) may be known, and tables of earlier years show how much such tables change. iGRAS reconciles this information, updates the table and, if earlier tables are given, returns a standard error and an interval for every cell, total and subtotal ([Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors)). Calls written for version 1.0 return the same tables as before, up to rounding.
+Version 2.0 also works with uncertain data. The new totals may have standard errors and may disagree, sums of some cells (*subtotals*) may be known, and tables of earlier years show how much such tables change. iGRAS reconciles this information, updates the table and, if earlier tables are given, returns a standard error and an interval for every cell, total and subtotal ([Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors)). Version 2.1 adds the option `doubt` for subtotals that may be wrong. Calls written for version 1.0 return the same tables as before, up to rounding.
 
-GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.0.2 of migras implements the methodology of version 2.0.2 of [pyigras](https://github.com/econcz/pyigras) and [rigras](https://github.com/econcz/rigras); the [MATLAB-specific differences](#matlab-specific-differences) are listed below. Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.1.0 of migras implements the methodology of version 2.1.0 of [pyigras](https://github.com/econcz/pyigras) and [rigras](https://github.com/econcz/rigras); the [MATLAB-specific differences](#matlab-specific-differences) are listed below. Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 
 The same estimator is available in Python ([pyigras](https://github.com/econcz/pyigras)), R ([rigras](https://github.com/econcz/rigras)), Julia ([ImputedGRAS.jl](https://github.com/econcz/ImputedGRAS.jl)) and Stata ([`igras`](https://github.com/econcz/stata-igras)). They follow the same methodology and return the same tables up to rounding, and their READMEs and help files contain similar examples with their output.
 
@@ -19,7 +19,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [How iGRAS Works](#how-igras-works): [In Plain Terms](#in-plain-terms), [A Worked Example](#a-worked-example), [The Two Stages](#the-two-stages), [Formal Statement](#formal-statement), [Stopping and Precision](#stopping-and-precision), [Zeros, Signs, Fixed Cells and Bounds](#zeros-signs-fixed-cells-and-bounds), [Rounding Safeguards](#rounding-safeguards), [Pure GRAS](#pure-gras), [Fitted Table and Completed Data](#fitted-table-and-completed-data-update), [Relation to RAS and IPF](#relation-to-ras-and-iterative-proportional-fitting), [Applications](#applications)
-- [Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors): [In Plain Terms](#what-is-new-in-plain-terms), [The Four Steps](#the-four-steps), [Standard Errors and Intervals](#standard-errors-and-intervals), [Which Setting to Use](#which-setting-to-use), [Rules in Detail](#rules-in-detail), [Monte Carlo Comparison](#monte-carlo-comparison), [Relation to Other Methods](#relation-to-other-methods)
+- [Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors): [In Plain Terms](#what-is-new-in-plain-terms), [The Four Steps](#the-four-steps), [Standard Errors and Intervals](#standard-errors-and-intervals), [Doubtful Subtotals](#doubtful-subtotals), [Which Setting to Use](#which-setting-to-use), [Rules in Detail](#rules-in-detail), [Monte Carlo Comparison](#monte-carlo-comparison), [Relation to Other Methods](#relation-to-other-methods)
 - [Examples](#examples):
   [1. Pure GRAS](#1-pure-gras-rebalancing-a-complete-table),
   [2. Fixed Cells, an Exact Zero Diagonal and Bounds](#2-fixed-cells-an-exact-zero-diagonal-and-bounds),
@@ -35,6 +35,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 - [Limitations](#limitations)
 - [MATLAB-Specific Differences](#matlab-specific-differences)
 - [Tests](#tests)
+- [What's New in 2.1.0](#whats-new-in-210)
 - [What's New in 2.0.2](#whats-new-in-202)
 - [What's New in 2.0.0](#whats-new-in-200)
 - [Citing](#citing)
@@ -50,7 +51,7 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 pkg install "https://github.com/econcz/mclspl2/releases/download/v1.1.2/mclspl2-1.1.2.tar.gz"
 pkg install "https://github.com/econcz/mtmpinvl2/releases/download/v1.1.2/mtmpinvl2-1.1.2.tar.gz"
 pkg install "https://github.com/econcz/mtmpinvi/releases/download/v1.1.3/mtmpinvi-1.1.3.tar.gz"
-pkg install "https://github.com/econcz/migras/releases/download/v2.0.2/migras-2.0.2.tar.gz"
+pkg install "https://github.com/econcz/migras/releases/download/v2.1.0/migras-2.1.0.tar.gz"
 pkg load migras
 ```
 
@@ -64,7 +65,7 @@ addpath(fullfile(root, 'migras'), fullfile(root, 'mtmpinvi'), ...
 % addpath(fullfile(root, 'mtmpinv'), fullfile(root, 'mclsp'))
 ```
 
-**From source.** Place the signed release sources for [migras](https://github.com/econcz/migras/tree/v2.0.2), [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
+**From source.** Place the signed release sources for [migras](https://github.com/econcz/migras/tree/v2.1.0), [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
 
 ```matlab
 addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2')  % L2 backend; no toolbox
@@ -247,7 +248,7 @@ Pure GRAS is appropriate when a complete and trusted seed is available and only 
 
 ## Uncertain Totals, Subtotals and Standard Errors
 
-This section describes the additions of version 2.0. They start only if one of the arguments `'a_row'`, `'a_col'`, `'se_row'`, `'se_col'`, `'b_sub'`, `'se_sub'`, `'sub'` or `'history'` is given, or with `'conflict', 'rescale'`. All other calls run the code of version 1.0 and return the same tables up to rounding.
+This section describes the additions of versions 2.0 and 2.1. They start only if one of the arguments `'a_row'`, `'a_col'`, `'se_row'`, `'se_col'`, `'b_sub'`, `'se_sub'`, `'sub'` or `'history'` is given, or with `'conflict', 'rescale'`; `'reports'`, `'level'` and `'doubt'` alone do not start them. All other calls run the code of version 1.0 and return the same tables up to rounding.
 
 ### What Is New in Plain Terms
 
@@ -255,6 +256,7 @@ This section describes the additions of version 2.0. They start only if one of t
 - Version 1.0 needs exact totals. Version 2.0 takes totals and subtotals with their standard errors and finds one table that takes all of them into account: a figure with a small standard error counts for more than a figure with a large one.
 - It works in four steps: it completes the older table, reconciles the new totals, updates the table by GRAS and combines the result with the subtotals.
 - A subtotal that is far from all other information loses weight, so that a wrong figure does less harm.
+- If a subtotal and the updated table are far apart, the numbers alone cannot show which of the two is wrong. The option `'doubt'` (version 2.1) then makes the standard errors larger and returns the probabilities of both explanations.
 - The earlier tables show how much such tables change from one year to the next. With them, each cell, total and subtotal gets a standard error and an interval.
 - Use the new arguments if your totals are uncertain or disagree, if you know subtotals, or if you want to know how uncertain the cells are. If your totals are exact and you know nothing else, leave them out.
 
@@ -286,22 +288,53 @@ This section describes the additions of version 2.0. They start only if one of t
 - *Limits.* Every cell keeps its sign: |*x*ₑ| ≥ 10⁻⁴ |*y*ₑ|. Bounds given by the user are further limits. They are imposed here, while version 1.0 only checks them. If a limit is violated, the result is the closest table within all limits, with distances measured by the covariance matrix.
 - `'reports', 'huber'` (default). *e*ₘ = *c*ₘ − (**L** **x**)ₘ is the distance of subtotal *m* from the final table. Its variance *u*ₘ² is replaced by *u*ₘ² max(1, |*e*ₘ| / (1.345 *u*ₘ)), the weights of Huber (1964). A subtotal within 1.345 standard errors counts as stated; one that is farther away loses weight, and its pull on the table no longer grows with the distance. The errors of the subtotals must be independent. Exact subtotals are met exactly.
 - `'reports', 'gls'`. The stated standard errors are taken literally (generalized least squares).
+- `'reports', 'bounded'` (version 2.1). As with `'reports', 'huber'`, but a subtotal that is more precise than the updated table has a smaller constant than 1.345: *k*ₘ = min(1.345, 1.96 *u*ₘ √(*p*ₘ)), where *p*ₘ is its diagonal element of **P** = (**L** **V** **L**′ + **U**)⁺. The pull of a single subtotal then grows only up to a distance of 1.96 joint standard errors of the report and the updated table. This limits the harm of a wrong figure with a very small standard error; a right one that shows a real change of the cells loses weight in the same way.
+- *Subtotals that do not fit.* If **d**′ **P** **d** is larger than 3.84 *r*, with **d** = **c** − **L** **y** and *r* independent subtotals, the subtotals contradict the updated table more than all standard errors allow. A note then names the subtotal that is farthest from the table. It cannot tell whether a subtotal or a total is wrong, whether standard errors are too small, or whether the cells have really changed.
 
 ### Standard Errors and Intervals
 
 - **Variance of a cell.** The error of an updated cell of size |*y*| has the variance *a* |*y*| + *b* |*y*|²: large cells have larger errors, but smaller ones relative to their size. One pair *a*, *b* ≥ 0 holds for all cells. It is fitted to up to three earlier updates: each known table is updated from the one before by GRAS with its true totals and compared with the truth.
 - **Sources of error.** The variance of an estimate contains the error of this update, the error of the cells completed in step 1, and the errors of the totals and of the common growth. The subtotals then reduce it by the formulas of step 4.
-- **Intervals.** `lower` and `upper` are the estimate ± 1.96 standard errors for `'level', 0.95`. They are not cut at zero.
+- **Intervals.** `lower` and `upper` are the estimate ± 1.96 standard errors for `'level', 0.95`. The interval of a cell ends at zero or at a bound if it would cross it, because the sign of the cell is known. The intervals of totals and subtotals are not cut.
 - **No standard error.** A cell held at a limit has none (`NaN`). Without earlier tables there are no standard errors at all; with fewer than three earlier updates a note says so. Structural zeros, fixed cells, exact totals and all cells and sums that exact figures determine have the standard error 0.
-- **Two variance laws.** Step 4 takes its weights from φ |*y*|, the standard errors use *a* |*y*| + *b* |*y*|². More information never increases a standard error under `'reports', 'gls'` if both laws agree; otherwise small increases are possible.
+- **Two variance laws.** Step 4 takes its weights from φ |*y*|, the standard errors use *a* |*y*| + *b* |*y*|². More information never increases a standard error under `'reports', 'gls'` if both laws agree; otherwise small increases are possible. With `'doubt'` a subtotal that does not fit enlarges them on purpose.
+
+### Doubtful Subtotals
+
+If a subtotal is far from the updated table, one of the two figures is probably wrong, and one report alone does not show which one. The standard errors of step 4 do not cover this doubt. The option `'doubt'` (version 2.1) adds it to them. It is off by default.
+
+- **Three explanations** are weighed for every sum with a subtotal: both figures are as good as their standard errors say; the report is wrong; the updated table is wrong there, because the cells have really changed. A wrong figure has one more error with the variance 99 (*v* + *u*²), where *v* is the variance of the updated sum in step 4 and *u*² the variance of the report. The prior probability is 0.02 for a wrong report and 0.02 for a wrong sum of the table, as in a model of Taplin and Raftery (1994). You can set other values, for example if your reports are wrong more often.
+- **All subtotals together.** The explanations of all sums are judged together. Two reports of one sum can therefore support each other.
+- **The table does not change.** It stays that of `'reports'`. The new variance of a cell or a sum is the variance of the average of all explanations plus the squared distance of this average from the table.
+- **Two probabilities.** `p_report` is the probability that the report is wrong, `p_table` the probability that the updated table is wrong in this sum. A note names the subtotals for which the two add up to more than 50%.
+
+**Example.** In the updated table a block of cells adds up to 400; the standard error of this sum in step 4 is 8.5. The reports of the sum have a stated standard error of 4. The table shows the results with `'reports', 'huber'`; `'doubt'` changes the standard error, but not the estimate.
+
+| Report | Estimate | Standard error | With `'doubt'` | Report wrong | Table wrong |
+|:---|---:|---:|---:|---:|---:|
+| 410 | 408.2 | 3.9 | 4.0 | 0% | 0% |
+| 420 | 416.4 | 3.9 | 4.7 | 2% | 2% |
+| 430 | 424.2 | 4.0 | 12.5 | 20% | 20% |
+| 440 | 424.2 | 6.1 | 21.7 | 49% | 49% |
+| 500 | 424.2 | 9.4 | 56.6 | 50% | 50% |
+| 440 and 440 | 436.0 | 2.8 | 5.0 | 0% and 0% | 97% |
+| 440 and 400 | 404.4 | 3.6 | 5.8 | 100% and 0% | 0% |
+| 440 and 360 | 400.0 | 6.7 | 14.5 | 96% and 96% | 0% |
+
+- **Near the updated table** (410 and 420) the option changes little.
+- **One report far from the table** (440 and 500). Both explanations are about equally probable, and the interval now contains both figures. Without `'doubt'` it goes from 412 to 436 for the report 440 and contains neither 400 nor 440.
+- **A second report decides.** If both reports are 440, the table is wrong there with a probability of 97%. If the second report is 400, the first one is wrong. If the two are far from the table on opposite sides, both are probably wrong.
+
+In a simulation with subtotals wrong by 50%, the 95% intervals of these sums contained the true sum in 83% of the cases (46% without `'doubt'`). If the cells had really changed by 50%, it was 82% (39%), and if nothing was unusual, 96% (94%). The option does not make the table more exact: it is a warning, and a person should look at the report.
 
 ### Which Setting to Use
 
 | Situation | Setting |
 |---|---|
 | Standard errors of the totals are known, at least roughly | Give `'se_row'` and `'se_col'` (one number for all rows or columns is enough) and, if you have earlier tables, `'history'`. |
+| Only past revisions of a figure are known | The 90% quantile of the absolute revisions divided by 1.645 is a usable standard error. A revision is the distance between two editions and not from the truth, so this is a lower limit, and with few revisions it is uncertain. |
 | A new total is not known | Give a rough value with a very large standard error. The total then follows from the other totals and, with `'history'`, from their common growth. |
-| Some subtotals are doubtful | Keep `'reports', 'huber'`, the default. The final `weight` shows which subtotals do not fit. |
+| Some subtotals are doubtful | Keep `'reports', 'huber'`, the default. The final `weight` and the notes show which subtotals do not fit; `'doubt'` also corrects the standard errors. `'reports', 'bounded'` is a choice for precise subtotals if wrong reports are more likely than real changes of the cells. |
 | All subtotals and their standard errors can be trusted | `'reports', 'gls'` takes them literally. If every subtotal lies within 1.345 standard errors of the table, both settings give the same result. |
 | The totals disagree and no standard errors are known | `'conflict', 'rescale'` moves both grand totals to their mean. This is a convention, not an estimate. If one set of totals is better than the other, rough standard errors say so. |
 | There are no earlier tables | Totals with standard errors are still reconciled, but there are no standard errors of the results. Subtotals with standard errors need at least one earlier table; without it they are an error. |
@@ -322,6 +355,8 @@ The four steps leave some details open. All five packages follow the same rules:
 - **Smallest size of a cell.** A positive cell of **x** is at least 10⁻⁴ |*y*ₑ| or 1% of its upper bound, whichever is smaller. For a negative cell, the lower bound takes the place of the upper one.
 - **Cells at a limit.** A cell counts as held at a limit if its distance from the limit is at most `1e-6` of its size.
 - **Bounds and exact figures.** Exact totals and subtotals can leave a cell only one value. If this value misses a bound by no more than the rounding of the totals (ten times the tolerance of GRAS), the cell is set to the bound; otherwise the call stops with an error.
+- **Subtotals that do not fit.** The number *r* in the limit 3.84 *r* of step 4 is the rank of **P**; exact subtotals count, too. The note names the subtotal with the largest |(**P** **d**)ₘ| / √(*p*ₘ): its distance, in standard errors, from what the updated table and the other subtotals say about it. If φ is unknown, there is no such note.
+- **Doubt.** Subtotals with standard errors that add up the same cells are reports of one sum. *u*² is then the harmonic mean of their variances, and at most 10 such reports are possible. A report and the sum of the table are not taken as wrong at the same time. If the exact figures determine a sum, only its reports can be wrong. Up to 4,096 combinations of explanations are all added up. If there are more, sums that hardly influence each other are treated in separate groups, and combinations with a very small probability are left out.
 - **Stated standard errors.** They are 0 (exact) or between `1e-100` and `1e100`, because their squares are needed.
 - **Rounding.** Whether a very small number is only rounding noise is judged by the size of its own cell, row or column, not by the largest number of the table. Errors that differ by many orders of size are kept apart in the calculation, so that very precise figures keep their weight. A standard error below about one millionth of its cell or total can be reported as 0.
 
@@ -400,13 +435,15 @@ The simulation was run in R. The packages for Python, Julia, MATLAB/Octave and S
 
 Adjusting accounts by the reliability of their entries goes back to Stone, Champernowne and Meade (1942) and was extended to large systems by Byron (1978) and van der Ploeg (1984); McNeil and Hendrickson (1985) obtained intervals for the cells of a table from such a regression. Steps 2 and 4 of iGRAS belong to this family, with GRAS between them. Other methods for the same problem are entropy methods with errors in the totals (Golan, Judge and Robinson, 1994; Robinson, Cattaneo and El-Said, 2001) and their extension to signed tables with intervals (Fernandez-Vazquez, 2026), KRAS for conflicting information (Lenzen, Gallego and Wood, 2009) and its modification MKRAS (de la Torre Cuevas, Pereira López and López Iglesias, 2024), GRAS with exact subtotals (MR-GRAS; Temursho, Oosterhaven and Cardenete, 2021), and CRAS, which corrects RAS by the errors of past updates, cell by cell (Mínguez, Oosterhaven and Escobedo, 2009).
 
+The option `'doubt'` weighs a wrong figure against a real change. Models with both explanations exist in forecasting (Harrison and Stevens, 1976) and for field trials (Taplin and Raftery, 1994).
+
 To the author's knowledge, one variance law *a* |*x*| + *b* |*x*|² for all cells, estimated from the errors of earlier updates, with the coverage of the intervals checked over many cells and tables, has not been used before for this purpose.
 
 The name was used earlier: IGRAS of Huang, Kobayashi and Tanji (2008) means "Improved GRAS" and is a different method.
 
 ## Examples
 
-Each example below (and the Quick Start) is self-contained; the output shown was produced by running it with migras 2.0.2, mtmpinvi 1.1.3 and the L2 backend on MATLAB R2025b (empty lines of the display removed). GNU Octave prints matrices in another layout, and its `round` has no second argument: there, write `round(x*10^n)/10^n` instead of `round(x, n)`.
+Each example below (and the Quick Start) is self-contained; the output shown was produced by running it with migras 2.1.0, mtmpinvi 1.1.3 and the L2 backend on MATLAB R2025b (empty lines of the display removed). GNU Octave prints matrices in another layout, and its `round` has no second argument: there, write `round(x*10^n)/10^n` instead of `round(x, n)`.
 
 ### 1. Pure GRAS: Rebalancing a Complete Table
 
@@ -857,7 +894,7 @@ f = igras('b_row', R, 'b_col', C, 'ival', V, 'bounds', [], 'ibounds', [], ...
           'impute', true, 'a_row', [], 'a_col', [], ...
           'se_row', [], 'se_col', [], 'b_sub', [], 'se_sub', [], ...
           'sub', [], 'history', {}, 'reports', 'huber', ...
-          'conflict', 'error', 'level', 0.95, ...)
+          'conflict', 'error', 'level', 0.95, 'doubt', false, ...)
                                          % + the options of tmpinvi
 g = igras_balance(seed, R, C, 'tolerance', 1e-10, 'iterations', 1000, ...
                   'bounds', [], 'zero_diagonal', false)
@@ -894,7 +931,7 @@ Maximum number of GRAS sweeps.
 `'impute'` : *logical*, default = `true`<br>
 If false, TMPinvi is not called and `'ival'` is balanced directly ([Pure GRAS](#pure-gras)).
 
-The following arguments are new in version 2.0 ([The Four Steps](#the-four-steps), [Which Setting to Use](#which-setting-to-use)).
+The following arguments are new in version 2.0, `'doubt'` and `'bounded'` in version 2.1 ([The Four Steps](#the-four-steps), [Doubtful Subtotals](#doubtful-subtotals), [Which Setting to Use](#which-setting-to-use)).
 
 `'a_row'`, `'a_col'` : *numeric vectors*, default = `[]`<br>
 Row and column totals of the older table `'ival'`. Give them if `'ival'` has missing cells and `'history'` is given: without them the cells are filled in as in version 1.0 and the earlier tables are not used. A complete `'ival'` has its own totals.
@@ -914,14 +951,17 @@ The cells of each subtotal: one row per subtotal and one column per cell (row by
 `'history'` : *cell array of matrices*, default = `{}`<br>
 Earlier complete tables with the same rows and columns, oldest first and equally spaced in time; the last one is one step before `'ival'`. The last three are used.
 
-`'reports'` : `'huber'` or `'gls'`, default = `'huber'`<br>
-Weights of the subtotals with standard errors. With `'huber'` a subtotal that is far from the rest of the information loses weight; with `'gls'` the stated standard errors are taken literally.
+`'reports'` : `'huber'`, `'gls'` or `'bounded'`, default = `'huber'`<br>
+Weights of the subtotals with standard errors. With `'huber'` a subtotal that is far from the rest of the information loses weight; with `'gls'` the stated standard errors are taken literally. `'bounded'` (version 2.1) also limits the pull of very precise subtotals.
 
 `'conflict'` : `'error'` or `'rescale'`, default = `'error'`<br>
 What to do if all totals are exact but their two sums differ: raise an error, or move both sums to their mean.
 
 `'level'` : *double*, default = `0.95`<br>
 Level of the intervals, in (0, 1).
+
+`'doubt'` : *logical* or one or two *numbers*, default = `false`<br>
+Switched on, the standard errors also cover the doubt whether a subtotal or the updated table is wrong where the two are far apart (version 2.1, [Doubtful Subtotals](#doubtful-subtotals)); the table does not change. true sets the prior probabilities of a wrong report and of a wrong sum of the table to 0.02 and 0.02. Two numbers from 0 to 0.5 replace them, one number replaces both; 0 means that this figure is never wrong.
 
 ### igras_balance
 
@@ -970,11 +1010,11 @@ Standard errors and intervals of the cells; `NaN` for a cell at a limit and with
 `reconcile` : *struct*<br>
 What was done with the totals and subtotals, and what was learned from the earlier tables:
 
-- `rows`, `cols`, `subtotals` : *structs* with the reported value (`given`), its stated standard error (`se_given`), the `estimate`, its `change` in stated standard errors, its new standard error (`se`) and its interval (`lower`, `upper`); `subtotals` also has the final `weight` (1 = as stated).
+- `rows`, `cols`, `subtotals` : *structs* with the reported value (`given`), its stated standard error (`se_given`), the `estimate`, its `change` in stated standard errors, its new standard error (`se`) and its interval (`lower`, `upper`); `subtotals` also has the final `weight` (1 = as stated) and, with `doubt`, the probabilities `p_report` and `p_table` that the report or the sum of the table is wrong.
 - `g`, `tau`, `phi`, `a`, `b` : *double* (`tau`: two numbers): common growth of the totals, standard deviations of the growth of row and column totals, size of the update errors (`NaN` if it is unknown), and the variance law *a* |*x*| + *b* |*x*|² of a cell.
 - `factor` : *double*: the number by which the stated variances of the totals were multiplied (1 = not changed).
 - `updates`, `held`, `rounds` : *double*: earlier updates used, cells at a limit, rounds of the weights.
-- `reports`, `level`, `route`, `notes`: the settings, the way the older table was completed (`'complete'`, `'history'` or `'tmpinvi'`), and a note for every fallback.
+- `reports`, `level`, `doubt`, `route`, `notes`: the settings (`doubt`: the two prior probabilities, or `[]` if it is off), the way the older table was completed (`'complete'`, `'history'` or `'tmpinvi'`), and a note for every fallback and for subtotals that do not fit.
 
 *The struct of `igras_balance`* has the fields
 
@@ -1022,7 +1062,7 @@ The arguments of version 2.0 add the following messages. Fallbacks that do not s
 
 | Message | Cause and remedy |
 |---|---|
-| *migras:input*: … must hold n finite numbers. / … must be a vector, not a matrix. / … must not be negative. / … must be 0 or between 1e-100 and 1e+100. / … must be a (complete) finite numeric r x c matrix. / sub must hold 0 and 1, … / Subtotals need b_sub (values) and sub (cells). / b_row and b_col must not be empty. / Level must be a number between 0 and 1. / Update must be true or false. / … must be 'huber' or 'gls'. / … must be 'error' or 'rescale'. | An argument with a wrong size or invalid values. A standard error is 0 (exact) or a number between these limits, because its square is needed. |
+| *migras:input*: … must hold n finite numbers. / … must be a vector, not a matrix. / … must not be negative. / … must be 0 or between 1e-100 and 1e+100. / … must be a (complete) finite numeric r x c matrix. / sub must hold 0 and 1, … / Subtotals need b_sub (values) and sub (cells). / b_row and b_col must not be empty. / Level must be a number between 0 and 1. / Doubt must be true, false, or one or two numbers from 0 to 0.5. / Update must be true or false. / … must be 'huber', 'gls' or 'bounded'. / … must be 'error' or 'rescale'. | An argument with a wrong size or invalid values. A standard error is 0 (exact) or a number between these limits, because its square is needed. |
 | *migras:input*: Subtotals with standard errors, and subtotals or bounds together with uncertain totals, need at least one earlier table in history / a known older cell or one more earlier table: … | The size of the update errors is unknown, so their weight against the other errors is, too. It is learned from `'history'`; if no cell of the older table is known, this takes two earlier tables. Give them, or state the subtotals (and totals) as exact. |
 | *migras:bounds*: Exact subtotal m contradicts the totals or the other exact subtotals. / No table meets the exact totals, exact subtotals and bounds. | Give a standard error to the figures that may be wrong, or widen the bounds. |
 | *migras:input*: Grand totals of different sign cannot be rescaled. / The grand totals of the older table and of the new totals must have the same sign. | The growth of the totals must be a positive factor. Check the totals. |
@@ -1035,11 +1075,15 @@ The arguments of version 2.0 add the following messages. Fallbacks that do not s
 | *migras:support*: The last earlier table cannot be updated to the older totals: … | GRAS failed for the reason given. Check the zeros and signs of this table. |
 | *migras:input*: TMPinvi is not used here: remove its options, the hooks and 'zero_diagonal', true. / Update true needs missing cells in ival. | The older table is complete, or it is completed from an earlier table, so the first stage of version 1.0 is not called. |
 | *migras:convergence*: The weights of the subtotals did not settle. | More than 1,000 rounds. Use `'reports', 'gls'` and check the subtotals. |
+| *migras:input*: Doubt: more than 10 subtotals report the same sum of cells. | The number of explanations doubles with every further report of the same sum. Combine some of these reports into one before the call. |
 | Note: the grand totals differ by … standard errors of their difference: all stated standard errors of the totals were multiplied by … | The two sums differ by more than the stated errors allow. The stated errors are too small, or a total is wrong. |
 | Note: standard errors rest on n earlier updates instead of 3 / no earlier update can be judged: no standard errors / earlier table k could not be updated to the next one and was left out | Less history than the method can use. The standard errors are less certain or missing. |
 | Note: the last earlier table predicts the older table without error / an earlier table predicts the next one without error: phi was set to its lower limit | There are no update errors to learn from, for example because one table was computed from the other. |
 | Note: no known older cell and no earlier update tells the size of the update errors: phi is unknown | All cells of the older table are missing, and there is only one earlier table. Give a second one if you have it. |
 | Note: the missing cells were filled in by TMPinvi …: no standard errors / the earlier tables were not used: they need a_row and a_col | Give the totals of the older table (`'a_row'`, `'a_col'`) and `'history'`. |
+| Note: subtotals and updated table disagree more than the standard errors allow, most of all for subtotal m: … | The subtotals contradict the updated table. A subtotal or a total may be wrong, standard errors may be too small, or the cells have really changed. Check the source of the named subtotal first. `'doubt'` enlarges the standard errors where the answer is open. |
+| Note: doubtful subtotals (report or table wrong with a probability above 50%): … | Only with `'doubt'`. Either the report or the updated table is probably wrong there; `p_report` and `p_table` say how probable each is. A person should look at these figures. |
+| Note: doubt: there is no subtotal with a standard error, nothing was changed | `'doubt'` judges only subtotals with a standard error. Totals and exact subtotals are taken as right. |
 
 ## Limitations
 
@@ -1055,9 +1099,11 @@ With the arguments of version 2.0:
 
 - **Stated errors.** The standard errors and intervals are valid only if the stated standard errors of the totals and subtotals are. Byron (1978) doubted the meaning of such standard errors if the reliabilities are guesses.
 - **Approximation.** The standard errors come from a linear approximation of GRAS and from at most three earlier updates. The estimates of steps 2 and 4 are optimal only for this linearized model with known variances.
-- **Gross errors.** `'reports', 'gls'` is sensitive to a wrong subtotal. `'reports', 'huber'` is less sensitive but not immune, and its standard errors are approximate, because the final weights are treated as known. Both settings concern the subtotals only: a wrong total is noticed only if the two grand totals disagree.
+- **Gross errors.** `'reports', 'gls'` is sensitive to a wrong subtotal. `'reports', 'huber'` is less sensitive but not immune, and its standard errors are approximate, because the final weights are treated as known. `'reports', 'bounded'` limits the harm of a precise wrong subtotal further, but a right one that shows a real change of the cells loses weight in the same way, and it does not help where two subtotals contradict each other. A subtotal with the standard error 0 has no limit. These settings concern the subtotals only: a wrong total is noticed only if the two grand totals disagree or if the subtotals contradict the updated table.
+- **Doubt.** `'doubt'` does not make the table more exact. It does not see a wrong subtotal near the updated table, it believes two subtotals with the same mistake, and its probabilities are rough.
 - **Cells at a limit** have no standard error and no interval.
 - **Earlier tables** must be complete, have the same rows and columns and be equally spaced in time. If none of the earlier updates has an error, *a* = *b* = 0, and the standard errors contain only the errors of the totals and subtotals.
+- **Length of the update.** The standard errors are meant for a new table that is about as far from the older one as the earlier tables are from each other. In a test with yearly tables the 95% intervals of the cells held in 91% of the cases for a new table three years away and in 86% for five years. Earlier tables as far apart as the new one did not help: the intervals held in 97 to 98% of the cases, but they were two to three times as wide, and the table did not become more exact.
 - **Signs and zeros** are those of the older table and do not change.
 - **Small units.** The tolerance of GRAS is relative to at least 1. Tables whose cells are far below 1 need larger units or a smaller `'gras_tolerance'`.
 
@@ -1079,7 +1125,18 @@ addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2', 'migras/tests')
 test_migras
 ```
 
-The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS, the integration with mtmpinvi and the additions of version 2.0, in MATLAB and GNU Octave. `tests/cases.csv` and `tests/cases2.csv` hold 54 calls with their results; the tests of all five packages reproduce them. The intentionally conflicting reduced prior of one test produces first-stage warnings.
+The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS, the integration with mtmpinvi and the additions of versions 2.0 and 2.1, in MATLAB and GNU Octave. `tests/cases.csv`, `tests/cases2.csv` and `tests/cases3.csv` hold 179 calls with their results; the tests of all five packages reproduce them. The intentionally conflicting reduced prior of one test produces first-stage warnings.
+
+## What's New in 2.1.0
+
+Version 2.1.0 adds two options for subtotals that may be wrong. The default settings are the same: calls without the new options return the same tables and the same standard errors as version 2.0.2. Only some intervals are shorter, because they now end at zero or at a bound.
+
+- **Doubtful subtotals** (`'doubt'`). If a subtotal and the updated table are far apart, one of the two is probably wrong. With this option the standard errors also cover the doubt which one it is, and every subtotal gets two probabilities: that the report is wrong and that the table is wrong there. The table does not change. The option is off by default.
+- **`'reports', 'bounded'`.** This third setting for the weights of the subtotals limits the pull of a subtotal that is more precise than the updated table more strictly than `'reports', 'huber'`.
+- **A new note.** If the subtotals contradict the updated table more than all standard errors allow, a note names the subtotal that is farthest from it.
+- **Intervals.** The interval of a cell no longer crosses zero or a bound, because the sign of the cell is known. The standard errors are the same.
+- **Speed.** The exact sums of the balancing are calculated for all rows at once. The results are the same; large tables need less time.
+- **Documentation.** The new section "Doubtful Subtotals", how to get standard errors from past revisions, and what the standard errors mean if the new table is several years away.
 
 ## What's New in 2.0.2
 
@@ -1118,7 +1175,7 @@ Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step Conve
 
 and the version of the package you used:
 
-migras, version 2.0.2: Imputation-Initialized Generalized RAS for MATLAB and GNU Octave. [https://github.com/econcz/migras](https://github.com/econcz/migras)
+migras, version 2.1.0: Imputation-Initialized Generalized RAS for MATLAB and GNU Octave. [https://github.com/econcz/migras](https://github.com/econcz/migras)
 
 ```bibtex
 @article{temurshoev2013gras,
@@ -1147,14 +1204,14 @@ migras, version 2.0.2: Imputation-Initialized Generalized RAS for MATLAB and GNU
 @software{migras,
   title   = {migras: Imputation-Initialized Generalized {RAS} for {MATLAB}
              and {GNU} {Octave}},
-  version = {2.0.2},
+  version = {2.1.0},
   url     = {https://github.com/econcz/migras}
 }
 ```
 
 ## Acknowledgments
 
-The preparation of versions 1.0.0, 1.0.2, 2.0.0 and 2.0.2 — code, tests and documentation — was assisted by Claude (Anthropic), an AI assistant.
+The preparation of versions 1.0.0, 1.0.2, 2.0.0, 2.0.2 and 2.1.0 — code, tests and documentation — was assisted by Claude (Anthropic), an AI assistant.
 
 ## Bibliography
 
@@ -1178,6 +1235,8 @@ Golan, A., Judge, G., & Robinson, S. (1994). Recovering information from incompl
 
 Goodman, L. A. (1979). Simple models for the analysis of association in cross-classifications having ordered categories. *Journal of the American Statistical Association*, *74*(367), 537–552. [https://doi.org/10.1080/01621459.1979.10481650](https://doi.org/10.1080/01621459.1979.10481650)
 
+Harrison, P. J., & Stevens, C. F. (1976). Bayesian forecasting. *Journal of the Royal Statistical Society. Series B (Methodological)*, *38*(3), 205–228. [https://doi.org/10.1111/j.2517-6161.1976.tb01586.x](https://doi.org/10.1111/j.2517-6161.1976.tb01586.x)
+
 Huang, W., Kobayashi, S., & Tanji, H. (2008). Updating an input–output matrix with sign-preservation: Some improved objective functions and their solutions. *Economic Systems Research*, *20*(1), 111–123. [https://doi.org/10.1080/09535310801892082](https://doi.org/10.1080/09535310801892082)
 
 Huber, P. J. (1964). Robust estimation of a location parameter. *The Annals of Mathematical Statistics*, *35*(1), 73–101. [https://doi.org/10.1214/aoms/1177703732](https://doi.org/10.1214/aoms/1177703732)
@@ -1197,6 +1256,8 @@ Robinson, S., Cattaneo, A., & El-Said, M. (2001). Updating and estimating a soci
 Stone, R. (1961). *Input–Output and National Accounts*. Organisation for European Economic Co-operation.
 
 Stone, R., Champernowne, D. G., & Meade, J. E. (1942). The precision of national income estimates. *The Review of Economic Studies*, *9*(2), 111–125. [https://doi.org/10.2307/2967664](https://doi.org/10.2307/2967664)
+
+Taplin, R. H., & Raftery, A. E. (1994). Analysis of agricultural field trials in the presence of outliers and fertility jumps. *Biometrics*, *50*(3), 764–781. [https://doi.org/10.2307/2532790](https://doi.org/10.2307/2532790)
 
 Temursho, U., Oosterhaven, J., & Cardenete, M. A. (2021). A multi-regional generalized RAS updating technique. *Spatial Economic Analysis*, *16*(3), 271–286. [https://doi.org/10.1080/17421772.2020.1825782](https://doi.org/10.1080/17421772.2020.1825782)
 
