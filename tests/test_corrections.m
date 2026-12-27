@@ -1,6 +1,6 @@
 function test_corrections()
 %TEST_CORRECTIONS Version 2.0.2: corrections, rules cases.csv does not reach.
-% cases2.csv is shared by all ports: inputs and results of 88 calls, one value
+% cases2.csv is shared by all ports: inputs and results of 97 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -9,7 +9,7 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases2.csv'));
-assert(numel(saved) == 88);
+assert(numel(saved) == 97);
 cases_(saved);
 balance_();
 inputs_();
@@ -111,6 +111,11 @@ for small = [-1000 -999.5]
         assert(warned == (small == -1000));
     end
 end
+% The warning names the line, here the first column.
+lastwarn('');
+igras_balance([1e-20 2e-20], 3e-20, [4e-21 2.6e-20]);
+assert(~isempty(strfind(lastwarn, ...
+                        'column 1 misses its target'))); %#ok<STREMP>
 % Fixed cells do not count in the tolerance of their row and column.
 x = [1e6 3 4; -1e6 6 5; 5.5 7 8];
 r = [1e6+7.5 -1e6+11 20.5];
@@ -297,6 +302,36 @@ fails_(@() run_(a, 'b_row', 1.1*sum(z, 2) + [0; 0; gap; 0], ...
 notes_(run_(a), 'rest on 1 earlier update instead of 3');
 notes_(run_(a, 'history', {1.02*by*x, by*x}), ...
        'rest on 2 earlier updates instead of 3');
+% Three are enough, and a table of zeros has no errors to learn from.
+f = run_(a, 'history', {x, 1.02*by*x, by*x});
+assert(f.reconcile.updates == 3);
+assert(all(cellfun(@isempty, ...
+                   strfind(f.reconcile.notes, 'instead of 3')))); %#ok<STRCL1>
+f = igras('b_row', [0 0], 'b_col', [0 0], 'ival', zeros(2), ...
+          'history', {zeros(2)});
+assert(f.reconcile.phi == 0);
+assert(isequal(f.reconcile.notes, ...
+               {'no earlier update can be judged: no standard errors'}));
+% The first column is called column 1.
+fails_(@() igras('b_row', [3 3], 'b_col', [-1 7], 'ival', [1 2; 3 4], ...
+                 'history', {[1 2; 3 4]}), ...
+       'support', 'column 1 cannot reach the total -1 with');
+% Grand totals of zero have no sign to compare.
+pairs = {[1 -1], [2 -2], [3 -1; 1 2]; [2 3], [3 2], [3 -1; 1 -3]};
+for i = 1:2
+    fails_(@() igras('b_row', pairs{i,1}, 'b_col', pairs{i,2}, ...
+                     'ival', pairs{i,3}, 'se_row', .1, 'se_col', .1, ...
+                     'history', pairs(i,3)), ...
+           'input', ['he grand totals of the older table and of the new ' ...
+                     'totals must have the same sign']);
+end
+% Totals that differ by less than the tolerance of GRAS are not rescaled.
+for gap = [5e-9 2e-8]
+    f = igras('b_row', [4 96], 'b_col', [4 96+gap], ...
+              'ival', [NaN 3; 3 93], 'conflict', 'rescale');
+    told = strfind(f.reconcile.notes, '(rescaled to their mean)');
+    assert(any(~cellfun(@isempty, told)) == (gap > 1e-8));
+end
 notes_(run_(a, 'bounds', limits_([1 NaN 9])), '1 cell is at a limit');
 notes_(run_(a, 'bounds', limits_([1 NaN 9; 11 NaN 31])), ...
        '2 cells are at a limit');
