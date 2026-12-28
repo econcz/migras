@@ -1058,8 +1058,17 @@ while true
         if q.lo(p) <= x(p), up = -1; end
         own = 0;
         cell = q.errors.into(double((1:numel(q.y)).' == p));
+        r = pulled_(W, cell);
+        % If the held cells determine this one, use their limits directly.
+        % Two large pulls can otherwise exchange the same limits.
+        if sure && wide && n == 0 && ~isempty(c.held) && all(r.e == 0)
+            at = q.y(p) + r.share.'*(ends_(q, c) - q.y(c.held));
+            if isfinite(at) && max(q.lo(p) - at, at - q.hi(p)) <= tol(p)
+                x(p) = at;
+                continue
+            end
+        end
         while true
-            r = pulled_(W, cell);
             way = up*change_(r.e, q.errors);
             loss = up*c.side.*r.share(n+1:end);
             full = Inf;
@@ -1079,6 +1088,7 @@ while true
             c = leave_(c, j);
             W = settled_(q, c);
             sure = false;
+            r = pulled_(W, cell);
         end
         if ~stuck
             W = add_(W, r);
