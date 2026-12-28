@@ -7,7 +7,7 @@ function result = igras(varargin)
 %   2013), keeping its zeros and the signs of its cells. Since version 2.0
 %   it can also use totals of the older table, uncertain new totals,
 %   subtotals and earlier tables, and then returns standard errors. migras
-%   2.1.0 implements the methodology of pyigras 2.1.0 and rigras 2.1.0.
+%   2.2.0 implements the methodology of pyigras 2.2.0 and rigras 2.2.0.
 %
 %   In plain terms: stage 1 (imputation) guesses the missing cells from
 %   the totals and the known cells; the result, the seed F.x_seed, is a

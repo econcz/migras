@@ -1,5 +1,11 @@
 # migras — Imputation-Initialized Generalized RAS for MATLAB and GNU Octave
 
+## 2.2.0 — Bayesian estimation and reduced models
+
+`igras_bayes` chooses a balanced table by minimizing posterior expected WAPE. It allows for structural change and correlated reporting errors. Use `scalable` for large posterior calculations. `igras_reduced` completes and balances a table in blocks without computing a posterior.
+
+[Bayesian estimation and reduced models](BAYES.md). Existing calls to `igras` are unchanged.
+
 [![View migras on File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras)
 
 ![migras: fill the gaps, hit every total, keep every sign](resources/migras.png)
@@ -10,7 +16,7 @@ The second stage can be used on its own ("pure GRAS"): a complete table, e.g. la
 
 Version 2.0 also works with uncertain data. The new totals may have standard errors and may disagree, sums of some cells (*subtotals*) may be known, and tables of earlier years show how much such tables change. iGRAS reconciles this information, updates the table and, if earlier tables are given, returns a standard error and an interval for every cell, total and subtotal ([Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors)). Version 2.1 adds the option `doubt` for subtotals that may be wrong. Calls written for version 1.0 return the same tables as before, up to rounding.
 
-GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.1.0 of migras implements the methodology of version 2.1.0 of [pyigras](https://github.com/econcz/pyigras) and [rigras](https://github.com/econcz/rigras); the [MATLAB-specific differences](#matlab-specific-differences) are listed below. Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.2.0 of migras implements the methodology of version 2.2.0 of [pyigras](https://github.com/econcz/pyigras) and [rigras](https://github.com/econcz/rigras); the [MATLAB-specific differences](#matlab-specific-differences) are listed below. Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 
 The same estimator is available in Python ([pyigras](https://github.com/econcz/pyigras)), R ([rigras](https://github.com/econcz/rigras)), Julia ([ImputedGRAS.jl](https://github.com/econcz/ImputedGRAS.jl)) and Stata ([`igras`](https://github.com/econcz/stata-igras)). They follow the same methodology and return the same tables up to rounding, and their READMEs and help files contain similar examples with their output.
 
@@ -43,29 +49,9 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 
 ## Installation
 
-**MATLAB.** For imputation, install [mtmpinvi 1.1.3 or later](https://www.mathworks.com/matlabcentral/fileexchange/185407-mtmpinvi) and its dependencies from File Exchange (Add-Ons › Get Add-Ons). Then install [migras from File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/185565-migras) or open `migras.mltbx` from the [latest release](https://github.com/econcz/migras/releases/latest).
+Use the source branch `v2.2.0`. The examples below assume the package dependencies are available.
 
-**GNU Octave.** Install the L2 dependencies in order, then migras. Run `pkg load migras` in each new session.
-
-```octave
-pkg install "https://github.com/econcz/mclspl2/releases/download/v1.1.2/mclspl2-1.1.2.tar.gz"
-pkg install "https://github.com/econcz/mtmpinvl2/releases/download/v1.1.2/mtmpinvl2-1.1.2.tar.gz"
-pkg install "https://github.com/econcz/mtmpinvi/releases/download/v1.1.3/mtmpinvi-1.1.3.tar.gz"
-pkg install "https://github.com/econcz/migras/releases/download/v2.1.0/migras-2.1.0.tar.gz"
-pkg load migras
-```
-
-**Conda.** Run `conda install -c ilyabolotov matlab-migras` in an activated environment. This installs the sources and dependencies. Start MATLAB or Octave from the same shell and add the L2 packages to the path:
-
-```matlab
-root = fullfile(getenv('CONDA_PREFIX'), 'share', 'matlab');
-addpath(fullfile(root, 'migras'), fullfile(root, 'mtmpinvi'), ...
-        fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'))
-% For the general MATLAB backend, also run:
-% addpath(fullfile(root, 'mtmpinv'), fullfile(root, 'mclsp'))
-```
-
-**From source.** Place the signed release sources for [migras](https://github.com/econcz/migras/tree/v2.1.0), [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
+**From source.** Place the sources for [migras](https://github.com/econcz/migras/tree/v2.2.0), [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
 
 ```matlab
 addpath('migras', 'mtmpinvi', 'mtmpinvl2', 'mclspl2')  % L2 backend; no toolbox
@@ -1184,7 +1170,7 @@ Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step Conve
 
 and the version of the package you used:
 
-migras, version 2.1.0: Imputation-Initialized Generalized RAS for MATLAB and GNU Octave. [https://github.com/econcz/migras](https://github.com/econcz/migras)
+migras, version 2.2.0: Imputation-Initialized Generalized RAS for MATLAB and GNU Octave. [https://github.com/econcz/migras](https://github.com/econcz/migras)
 
 ```bibtex
 @article{temurshoev2013gras,
@@ -1213,7 +1199,7 @@ migras, version 2.1.0: Imputation-Initialized Generalized RAS for MATLAB and GNU
 @software{migras,
   title   = {migras: Imputation-Initialized Generalized {RAS} for {MATLAB}
              and {GNU} {Octave}},
-  version = {2.1.0},
+  version = {2.2.0},
   url     = {https://github.com/econcz/migras}
 }
 ```
