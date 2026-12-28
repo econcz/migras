@@ -1,7 +1,7 @@
 function test_doubt()
 %TEST_DOUBT Version 2.1: doubt, bounded weights, message, cut intervals.
-% cases3.csv is shared by all ports: inputs and results of 71 calls, one value
-% per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
+% cases3.csv is shared by all ports: inputs and results of 108 calls, one
+% value per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
 here = fileparts(mfilename('fullpath'));
@@ -9,12 +9,16 @@ root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
 saved = read_(fullfile(here, 'cases3.csv'));
-assert(numel(saved) == 71);
+assert(numel(saved) == 108);
 cases_(saved);
 average_();
 errors_(saved);
 shares_();
 inputs_(saved);
+units_();
+other_sums_();
+exact_sums_();
+little_();
 bounded_();
 message_();
 intervals_();
@@ -108,6 +112,11 @@ function k = doubtful_(f)
 k = named_(f, 'doubtful subtotals');
 end
 
+function yes = approximate_(f)
+yes = any(~cellfun('isempty', strfind(f.reconcile.notes, ...
+                   'too many subtotals depend on each other')));
+end
+
 function cases_(saved)
 for s = saved.'
     f = igras(s.args{:});
@@ -123,6 +132,8 @@ for s = saved.'
             assert(isequal(far_(f), v(:).'), '%s: another note.', text);
         elseif strcmp(name{1}, 'note_doubtful')
             assert(isequal(doubtful_(f), v(:).'), '%s: another note.', text);
+        elseif strcmp(name{1}, 'note_approximate')
+            assert(approximate_(f) == v, '%s: another note.', text);
         elseif any(strcmp(name{1}, {'se', 'lower', 'upper'}))
             near_(f.(name{1}), v, 1e-6, text);
         elseif k(1)
@@ -170,9 +181,10 @@ g = before_();
 s = subtotals_(401, 1e7);
 wide = s.se^2;
 for value = {410, 420, 430, 440, 460, 500, [430 430], [440 440], ...
-             [440 400], [440 360], [420 430 460]}
+             [440 400], [440 360], [420 430 460], 1e4, [4e5 403], ...
+             [403 4e4 398], [700 1000]}
     v = value{1}(:);
-    for se = {4, 1, [2; 5; 9]}
+    for se = {4, 1, [2; 5; 9], 150, 1e3, [1e5; 4; 2], [100; 1; 1]}
         e = se{1}(1:min(end, numel(v)));
         old = subtotals_(v, e);
         e = e.*ones(numel(v), 1);
@@ -181,7 +193,10 @@ for value = {410, 420, 430, 440, 460, 500, [430 430], [440 440], ...
             new = subtotals_(v, e, 'doubt', share);
             % The table is that of the choice, only the errors change.
             assert(isequal(new.estimate, old.estimate));
-            near_(new.se, sqrt(spread + (400 + center - old.estimate).^2), ...
+            % Every cell keeps 1/10,000 of its size, so the sum is at most
+            % 800 - 4*.01.
+            center = min(400 + center, 799.96);
+            near_(new.se, sqrt(spread + (center - old.estimate).^2), ...
                   1e-9, 'average, se');
             near_(new.p_report, p(1:end-1), 1e-9, 'average, p_report');
             near_(new.p_table, repmat(p(end), numel(v), 1), 1e-9, ...
@@ -194,22 +209,28 @@ end
 function [p, center, spread] = by_hand_(value, se, share, g, wide)
 n = numel(value);
 d = value - 400;
-jump = 99*(g + 1/mean(1./se.^2));
+% Variances of the errors of wrong figures: usually a difference of ten standard
+% errors, beyond that the whole distance
+h = 1/mean(1./se.^2);
+far = max(0, d.^2 - 100*(g + se.^2));
+wrong = 99*(g + h) + far;
+jump = 99*(g + h) + max(far);
+% Prior odds. Reports that are more than ten times less precise than the table
+% say little about it.
+odds = share./(1 - share);
+odds = [repmat(odds(1), 1, n), odds(2)*min(1, 10*sqrt(g/h))^4];
 % Table and report of the same sum are never both wrong.
 flags = mod(floor((0:2^(n + 1)-1).'./2.^(0:n)), 2);
 flags = flags(~(flags(:,end) & any(flags(:,1:n), 2)),:);
-prior = [repmat(share(1), 1, n), share(2)];
 l = zeros(size(flags, 1), 1);
 m = l;
 v = l;
 for i = 1:numel(l)
-    own = se.^2 + jump*flags(i,1:n).';
+    own = se.^2 + wrong.*flags(i,1:n).';
     more = jump*flags(i,end);
     S = g + more + diag(own);
     K = (g + more)*sum(inv(S), 1);
-    q = prior;
-    q(flags(i,:) == 0) = 1 - prior(flags(i,:) == 0);
-    l(i) = sum(log(q)) - (log(det(S)) + d.'*(S\d))/2;
+    l(i) = sum(log(odds(flags(i,:) == 1))) - (log(det(S)) + d.'*(S\d))/2;
     m(i) = K*d;
     v(i) = (1 - sum(K))^2*(wide + more) + K.^2*own;
 end
@@ -260,21 +281,21 @@ function inputs_(saved)
 a = args_(saved, 'usual');
 for bad = {NaN, 'yes', '0.02', [true false], -.1, .51, 1, [.1 .1 .1], {.1}, ...
            struct('a', .1), Inf, 1i, [.1 NaN]}
-    fails_(@() igras(a{:}, 'doubt', bad{1}), ['doubt must be true, false, ' ...
-           'or one or two numbers from 0 to 0.5']);
+    fails_(@() igras(a{:}, 'doubt', bad{1}), ['Doubt must be true, false, ' ...
+           'or one or two numbers from 0 to 0.5.']);
 end
 fails_(@() igras(a{:}, 'reports', 'best'), ...
-       'reports must be ''huber'', ''gls'' or ''bounded''');
-fails_(@() hand_(repmat(410, 1, 11), 4, 'doubt', true), ...
-       'more than 10 subtotals report the same sum');
+       'reports must be ''huber'', ''gls'' or ''bounded''.');
+many = ['Doubt: more than 10 subtotals report the same sum of cells, or ' ...
+        'sums that exact totals and subtotals tie together.'];
+fails_(@() hand_(repmat(410, 1, 11), 4, 'doubt', true), many);
 hand_(repmat(410, 1, 10), 4, 'doubt', true);
 % ... also beside the reports of other sums
 for name = {'sub', 'b_sub', 'se_sub'}
     k = 2*find(strcmp(a(1:2:end), name{1}));
     a{k} = a{k}([ones(1, 11) 2 3],:);
 end
-fails_(@() igras(a{:}, 'doubt', true), ...
-       'more than 10 subtotals report the same sum');
+fails_(@() igras(a{:}, 'doubt', true), many);
 % The largest share that is allowed
 f = hand_(410, 4, 'doubt', .5);
 assert(isequal(f.reconcile.doubt, [.5 .5]));
@@ -285,6 +306,154 @@ for name = {'no_subtotal', 'only_exact'}
     assert(any(~cellfun('isempty', strfind(f.reconcile.notes, ...
                                            'nothing was changed'))));
     assert(isequal(f.reconcile.doubt, [.05 0]));
+end
+end
+
+function units_()
+% A wrong unit does not make other figures doubtful.
+for reports = {'huber', 'gls', 'bounded'}
+    a = {'reports', reports{1}, 'doubt', true};
+    right = subtotals_(403, 4, a{:});
+    for u = [10 100 1e3 1e6 1e12]
+        s = subtotals_([400*u 403], 4, a{:});
+        assert(s.p_report(1) > .97 && s.p_report(2) < .005 && ...
+               s.p_table(1) < .005, '%s, %g times.', reports{1}, u);
+        if strcmp(reports{1}, 'huber'), assert(s.se(1) < 1.6*right.se); end
+    end
+end
+% Alone it can be the report or the table, and the error has its size.
+for value = [1e4 1e8 1e18 1e92]
+    s = subtotals_(value, 4, 'doubt', true);
+    near_([s.p_report, s.p_table], [.5 .5], 1e-3, 'one report, shares');
+    near_(s.se/value, .5, .05, 'one report, se');
+end
+% So far away that no digit of the other figures is left
+fails_(@() exact_(1e16, 1, 'reports', 'gls'), ...
+       ['Subtotal 1 is too far from the table to be used: check its value ' ...
+        'and its unit.']);
+fails_(@() exact_(1e140, 2, 'doubt', true), ...
+       ['Doubt: subtotal 1 is too far from the table, check its value and ' ...
+        'its unit.']);
+f = exact_(1e140, 2);
+near_(f.x(2,2), 104, 1e-9, 'exact subtotal');
+end
+
+function f = exact_(value, se, varargin)
+% A 3 x 3 table of 100 with a report of the first cell and an exact subtotal of
+% the fifth one.
+old = 100*ones(3);
+old(1:2,1:2) = [108 92; 92 108];
+cells = eye(9);
+f = igras('b_row', 300*ones(3, 1), 'b_col', 300*ones(1, 3), ...
+          'ival', 100*ones(3), 'history', {old}, 'sub', cells([1 5],:), ...
+          'b_sub', [value 104], 'se_sub', [se 0], varargin{:});
+end
+
+function s = two_(b, u, se, k)
+% Two sums of four cells whose errors are independent.
+A = 100*ones(4);
+old = A;
+old(1:2,1:2) = [108 92; 92 108];
+sub = zeros(2, 16);
+sub(1,[1 2 5 6]) = 1;
+sub(2,[2 3 6 7]) = 1;
+v = [b; 403]*u;
+e = [se; 4]*u;
+f = igras('b_row', 400*u*ones(4, 1), 'b_col', 400*u*ones(1, 4), ...
+          'ival', A*u, 'history', {old*u}, 'sub', sub(k,:), ...
+          'b_sub', v(k), 'se_sub', e(k), 'doubt', true);
+s = f.reconcile.subtotals;
+end
+
+function out = known_(b, k)
+% The first subtotal determines the sum in the second report.
+A = [10 41 17; 23 12 31; 37 29 13];
+old = A.*[1.1 .95 1; .9 1.05 .9; 1 1.1 1.05];
+one = [1 1 0 1 1 0 0 0 0];
+sub = [one; one; 0 1 1 0 1 1 0 0 0];
+v = [86; b; 104];
+e = [0; 2; 3];
+f = igras('b_row', sum(A, 2), 'b_col', sum(A, 1), 'ival', old, ...
+          'history', {old}, 'sub', sub(k,:), 'b_sub', v(k), ...
+          'se_sub', e(k), 'doubt', true);
+s = f.reconcile.subtotals;
+out = [s.se(end), s.p_report(end), s.p_table(end)];
+end
+
+function other_sums_()
+% If the first sum moves to its limit, the second is 400 there and 401.5
+% with its own report.
+a = two_(0, 1, 4, 2);
+right = [401.5, hypot(a.se, 1.5), a.p_report, a.p_table];
+for u = [1 1e-6]
+    for p = [4 6 9 12:24 40 60]
+        s = two_(10^p, u, 4, 1:2);
+        got = [s.estimate(2)/u, s.se(2)/u, s.p_report(2), s.p_table(2)];
+        near_(got./right, ones(1, 4), 1e-6, 'another sum');
+    end
+end
+right = known_(0, [1 3]);
+for p = [4 6 9 12:20 40 60]
+    near_(known_(10^p, 1:3)./right, ones(1, 3), 1e-6, 'known sum');
+end
+fails_(@() two_(1e115, 1e-20, 4, 1:2), ...
+       ['Doubt: subtotal 1 is too far from the table, check its value ' ...
+        'and its unit.']);
+fails_(@() two_(440, 1e-20, 1e115, 1:2), ...
+       ['Doubt: the standard error of subtotal 1 is too large for the ' ...
+        'table, check its value and its unit.']);
+right = two_(440, 1, 4, 1:2);
+for u = [1e-90 1e-80 1e77 1e90]
+    s = two_(440, u, 4, 1:2);
+    near_(s.estimate/u, right.estimate, 1e-9, 'units, estimate');
+    near_(s.se/u, right.se, 1e-9, 'units, se');
+    near_(s.p_report, right.p_report, 1e-9, 'units, p_report');
+    near_(s.p_table, right.p_table, 1e-9, 'units, p_table');
+end
+end
+
+function exact_sums_()
+% The first sum is the sum of two others, and the last two are the same.
+small = 1e-13;
+change = [1.05 .95; .95 1.05];
+x = blkdiag(100*ones(2), small*ones(2));
+old = blkdiag(100*change, small*change);
+sub = zeros(4, 16);
+sub(1,[1 11]) = 1;
+sub(2,1) = 1;
+sub(3:4,11) = 1;
+f = igras('b_row', sum(x, 2), 'b_col', sum(x, 1), 'ival', x, ...
+          'history', {old}, 'sub', sub, 'se_sub', 0, 'b_sub', ...
+          [103 + 1.02*small, 103, 1.02*small, 1.02*small]);
+near_(f.x(1:2,1:2), [103 97; 97 103], 1e-9, 'large cells');
+near_(f.x(3:4,3:4)/small, [1.02 .98; .98 1.02], 1e-9, 'small cells');
+% An exact subtotal has zero standard error even beside a gross error.
+A = 100*ones(3);
+turn = 12*[0 -1 1; 0 1 -1; 0 -1 1];
+sub = zeros(2, 9);
+sub(1,1:3) = 1;
+sub(2,8) = 1;
+for p = [0 6 14 20]
+    f = igras('b_row', 300*ones(3, 1), 'b_col', 300*ones(1, 3), ...
+              'ival', A, 'se_row', 20, 'se_col', 20, ...
+              'history', {A+turn, A-turn, A+turn, A-turn}, ...
+              'sub', sub, 'b_sub', [300*10^p 100], 'se_sub', [10 0], ...
+              'doubt', true);
+    s = f.reconcile.subtotals;
+    assert(s.se(2) == 0);
+    near_(s.estimate(2), 100, 1e-9, 'exact subtotal');
+end
+end
+
+function little_()
+% A report that says little changes little.
+alone = subtotals_(410, 1e7);
+for se = [1e3 1e5 1e9]
+    for value = [300 410 1000]
+        s = subtotals_(value, se, 'doubt', true);
+        assert(s.p_table < 1e-6);
+        near_(s.se, alone.se, 1e-3, 'a report that says little');
+    end
 end
 end
 
@@ -364,11 +533,12 @@ near_(g.upper, min(f.upper, high), 1e-9, 'upper, bounds');
 end
 
 function fails_(fn, text)
+% The error has this whole text.
 try
     fn();
 catch err
     if ~strcmp(err.identifier, 'migras:input') || ...
-            isempty(strfind(err.message, text)) %#ok<STREMP>
+            ~strcmp(err.message, text)
         rethrow(err);
     end
     return

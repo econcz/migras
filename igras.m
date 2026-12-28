@@ -511,6 +511,10 @@ for choice = {'reports', {'huber', 'gls', 'bounded'}; ...
     end
     o.(choice{1}) = val;
 end
+if ~(isnumeric(o.level) && isreal(o.level) && isscalar(o.level) && ...
+        o.level > 0 && o.level < 1)
+    error('migras:input', 'Level must be a number between 0 and 1.');
+end
 o.doubt = shares_(o.doubt);
 % Without a new option the code of version 1.0 runs.
 new = cellfun(@(name) ~isempty(o.(name)), {'a_row', 'a_col', 'se_row', ...
