@@ -1,6 +1,6 @@
 function test_doubt()
 %TEST_DOUBT Version 2.1: doubt, bounded weights, message, cut intervals.
-% cases3.csv is shared by all ports: inputs and results of 108 calls, one
+% doubt.csv contains the inputs and results of 108 calls, one
 % value per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -8,7 +8,7 @@ here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
-saved = read_(fullfile(here, 'cases3.csv'));
+saved = read_(fullfile(here, 'doubt.csv'));
 assert(numel(saved) == 108);
 cases_(saved);
 average_();

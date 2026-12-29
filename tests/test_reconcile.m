@@ -1,6 +1,6 @@
 function test_reconcile()
 %TEST_RECONCILE Version 2.0: older totals, uncertain totals, subtotals, errors.
-% cases.csv is shared by all ports: inputs and results of 28 calls, one value
+% reconciliation.csv contains the inputs and results of 28 calls, one value
 % per line (k: earlier table, i: row, j: column). Called by TEST_MIGRAS.
 old = path;
 cleanup = onCleanup(@() path(old)); %#ok<NASGU>
@@ -8,7 +8,7 @@ here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
 addpath(fileparts(here), fullfile(root, 'mtmpinvi'), ...
         fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'));
-saved = read_(fullfile(here, 'cases.csv'));
+saved = read_(fullfile(here, 'reconciliation.csv'));
 cases_(saved);
 versions_(saved);
 noise_(saved);

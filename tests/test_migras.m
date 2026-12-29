@@ -21,6 +21,7 @@ test_reconcile();
 test_corrections();
 test_doubt();
 test_bayes();
+test_dynamic();
 fprintf('migras: all tests passed (%s).\n', version);
 end
 
