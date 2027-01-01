@@ -43,11 +43,13 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
   [7. Reading the Diagnostics](#7-reading-the-diagnostics),
   [8. A Larger Table](#8-a-larger-table-occupational-mobility),
   [9. Uncertain Totals and a Subtotal](#9-uncertain-totals-that-disagree-and-one-subtotal)
-- [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [Returns](#returns)
+- [User Reference](#user-reference): [igras](#igras), [igras_balance](#igras_balance), [igras_dynamic, igras_bayes and igras_reduced](#igras_dynamic-igras_bayes-and-igras_reduced), [Returns](#returns)
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Limitations](#limitations)
 - [MATLAB-Specific Differences](#matlab-specific-differences)
 - [Tests](#tests)
+- [What's New in 2.3.0](#whats-new-in-230)
+- [What's New in 2.2.0](#whats-new-in-220)
 - [What's New in 2.1.0](#whats-new-in-210)
 - [What's New in 2.0.2](#whats-new-in-202)
 - [What's New in 2.0.0](#whats-new-in-200)
@@ -57,6 +59,24 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 ## Installation
 
 Download the MATLAB toolbox or the GNU Octave archive from [release 2.3.0](https://github.com/econcz/migras/releases/tag/v2.3.0). The examples below assume the package dependencies are available.
+
+**GNU Octave.** Install the package after its dependencies, once, and load it in each new session:
+
+```octave
+pkg install "https://github.com/econcz/mclspl2/releases/download/v1.1.4/mclspl2-1.1.4.tar.gz"
+pkg install "https://github.com/econcz/mtmpinvl2/releases/download/v1.1.4/mtmpinvl2-1.1.4.tar.gz"
+pkg install "https://github.com/econcz/mtmpinvi/releases/download/v1.1.6/mtmpinvi-1.1.6.tar.gz"
+pkg install "https://github.com/econcz/migras/releases/download/v2.3.0/migras-2.3.0.tar.gz"
+pkg load migras
+```
+
+**conda.** The channel `ilyabolotov` has the package with its dependencies for MATLAB and GNU Octave. Run `conda install -c ilyabolotov matlab-migras`, start the program from that environment and enter:
+
+```matlab
+root = fullfile(getenv('CONDA_PREFIX'), 'share', 'matlab');
+addpath(fullfile(root, 'migras'), fullfile(root, 'mtmpinvi'), ...
+        fullfile(root, 'mtmpinvl2'), fullfile(root, 'mclspl2'))
+```
 
 **From source.** Place the sources for `migras`, [mtmpinvi](https://github.com/econcz/mtmpinvi/tree/v1.1.3) and the backend packages in sibling folders named as below. From their parent directory, run:
 
@@ -361,6 +381,8 @@ The four steps leave some details open. All five packages follow the same rules:
 ### Monte Carlo Comparison
 
 #### Monte Carlo comparison of iGRAS 1.0 to 2.3
+
+Further comparisons are on the page [MONTECARLO.md](https://github.com/econcz/stata-igras/blob/v2.3.0/MONTECARLO.md) of the Stata package: published OECD use tables of Czechia and 46 other countries, and tables of 26 countries with negative cells.
 
 The comparison covers 10,240 simulated tables, with 11 sets of reports on each table. For draw *j* the seed in R was 62000000 + *j*. The results for 1.0 and 2.0 come from the original run. The later methods were run on the same inputs in R. The 2.1 and 2.2 rows use the corresponding calculations from those versions.
 
@@ -1088,6 +1110,19 @@ One `[low high]` pair or an m·n × 2 matrix with one pair per cell; equal ends 
 `'zero_diagonal'` : `false` or `'exact'`, default = `false`<br>
 `'exact'` fixes the diagonal at zero (the diagonal bounds must admit zero).
 
+### igras_dynamic, igras_bayes and igras_reduced
+
+These functions take one scalar structure `o`, whose fields are the arguments.
+
+`igras_dynamic(o)`<br>
+Dynamic estimation from complete earlier tables (`history`) or candidate tables (`tables`) and exact current totals. Returns the estimate `x`, its expected WAPE, posterior summaries and, for the measurements proposed in `query`, their ranking by expected gain per unit of cost. See [DYNAMIC.md](DYNAMIC.md) and `help igras_dynamic`.
+
+`igras_bayes(o)`<br>
+Balanced table with the smallest posterior expected WAPE. The prior is given by `mean`, `sd` and `p_change`, or by a finite set of possible tables (`tables`, `prob`, `changed`). See [BAYES.md](BAYES.md) and `help igras_bayes`.
+
+`igras_reduced(o)`<br>
+Completion and balancing of a large table in blocks of the size `reduced`, without a posterior. See [Reduced models](BAYES.md#reduced-models) and `help igras_reduced`.
+
 ### Returns
 
 *The struct of `igras`* has the fields of the `tmpinvi` result and
@@ -1233,6 +1268,14 @@ test_migras
 ```
 
 The suite covers the stopping rule, signs, zeros, fixed cells, bounds, the rounding safeguards, pure GRAS, the integration with mtmpinvi and the additions of versions 2.0 through 2.3, in MATLAB and GNU Octave. `tests/reconciliation.csv`, `tests/corrections.csv` and `tests/doubt.csv` hold 233 calls with their results; the tests of all five packages reproduce them. The intentionally conflicting reduced prior of one test produces first-stage warnings.
+
+## What's New in 2.3.0
+
+Version 2.3.0 adds `igras_dynamic`. It learns from earlier tables, pools changes across related cells and allows individual links to appear, disappear or change sign. It ranks proposed measurements by the expected reduction in WAPE per unit of cost. It requires complete past tables and exact current margins ([DYNAMIC.md](DYNAMIC.md)). Existing calls to `igras` are unchanged.
+
+## What's New in 2.2.0
+
+Version 2.2.0 adds `igras_bayes`, which chooses a balanced table by minimizing posterior expected WAPE and allows for structural change and correlated reporting errors, and `igras_reduced`, which completes and balances a table in blocks without computing a posterior ([BAYES.md](BAYES.md)). Existing calls to `igras` are unchanged.
 
 ## What's New in 2.1.0
 
